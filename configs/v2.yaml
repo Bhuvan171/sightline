@@ -1,0 +1,71 @@
+# SightLine v2 build config: v1 + legibility. Every answer is decided by a gap between the sight line and
+# the surface at the deciding point that the picture shows (>= legible.gap_m metres and >= legible.gap_px pixels).
+version: v2
+image: {width: 1024, height: 768, hfov_deg: 60, margin_px: 24}
+target_eye_m: 1.5
+bare_ground_max_m: 0.3
+obstacle_min_m: 2.0
+target_obstacle_dist_m: 10.0
+drone_clear_dsm_m: 5.0
+margins:
+  min: 5.0
+  hard: [5, 15]
+  medium: [15, 40]
+  easy: [40, 10000]
+twin_delta_m: 12.0
+ladder_heights: [30, 60, 90, 120]
+ladder_frac: 0.35
+balance_by_tier: false
+theta_bins:
+- [0, 45]
+- [45, 90]
+- [90, 135]
+- [135, 180]
+pitch_deg: [10, 25]
+regions:
+  nl:
+    crs: EPSG:28992
+    cell: 1.0
+    patch_m: 3000
+    min_relief_m: 50
+    block_min_dist_m: 25
+    legible: {gap_m: 5.0, gap_px: 8.0}
+    min_legible_targets: 2
+    tiles_train: [69BZ2, 69BN2, 69EZ1, 69EZ2, 69DN2, 69BN1, 69BZ1, 69EN1, 69EN2]
+    tiles_test: [69GN1, 69GN2]
+    target_radius_m: [80, 450]
+    target_sep_m: 60
+    drone_dist_m: [500, 1500]
+    agl_m: [15, 70]
+    n_candidates: 200
+    agl_range: [15, 150]
+    center_jitter_m: 300
+    contour_m: 5
+    text_step_m: 25
+    min_legible_no: 1
+    ladder_heights: [20, 50, 90, 140]
+  himalaya:
+    crs: EPSG:32644
+    cell: 30.0
+    patch_m: 15000
+    target_radius_m: [400, 2200]
+    target_sep_m: 300
+    drone_dist_m: [1500, 4500]
+    agl_m: [50, 300]
+    agl_range: [30, 400]
+    center_jitter_m: 1500
+    contour_m: 50
+    block_min_dist_m: 90
+    legible: {gap_m: 30.0, gap_px: 8.0}
+    min_legible_targets: 2
+    text_step_m: 250
+    ladder_heights: [50, 100, 200, 300]
+    twin_delta_m: 30.0
+    margins:
+      min: 15.0
+      hard: [15, 45]
+      medium: [45, 120]
+      easy: [120, 100000]
+    n_candidates: 96
+    min_legible_no: 1
+sizes: {train_scenes: 5000, nl_test_scenes: 1000, him_test_scenes: 300, him_train_scenes: 1000, core: 1000}

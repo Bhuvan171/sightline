@@ -1,0 +1,34 @@
+[project]
+name = "sightline"
+version = "0.1.0"
+description = "SightLine: drone line-of-sight benchmark over real terrain (TerrainSight)"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy<2.3",
+  "scipy",
+  "rasterio",
+  "pyproj",
+  "open3d",
+  "pyrender==0.1.45",  # installed with --no-deps (pins PyOpenGL 3.1.0)
+  "networkx>=3",
+  "trimesh",
+  "PyOpenGL==3.1.7",
+  "pillow",
+  "matplotlib",
+  "pandas",
+  "statsmodels",
+  "scikit-learn",
+  "pyyaml",
+  "requests",
+  "tqdm",
+  "openai",
+  "pytest",
+  "hypothesis",
+]
+
+[tool.setuptools]
+packages = ["sightline"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::PendingDeprecationWarning", "ignore::DeprecationWarning"]
