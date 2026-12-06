@@ -140,7 +140,7 @@ def test_end_to_end_fire_build_baselines_and_report(tmp_path: Path):
     assert summary["s2_twin_both_ok"] == 1.0
     assert set(summary["breakdowns"]["fire_stage"]).issubset({"active", "smoldering"})
 
-    out_html = tmp_path / "site" / "sar.html"
+    out_html = tmp_path / "site" / "index.html"
     build_sar_report(data_dir, res_dir, out_html)
     assert out_html.exists()
-    assert "SightLine Fire-SAR" in out_html.read_text()
+    assert "Aerial Forest Fire Detection" in out_html.read_text()

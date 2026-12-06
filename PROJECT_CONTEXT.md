@@ -1,174 +1,247 @@
-# SightLine & SightLine Fire-SAR — Complete Team Context Document
+# SightLine — Complete Project Context & Technical Reference
 
+**Project:** SightLine — Automated Aerial Forest-Fire Detection & Localization Benchmark  
 **Event:** Innodata AI Hackathon 2026 — **Track 2: Visual Problem & Model Evaluation**  
-**Repository:** `https://github.com/Bhuvan171/sightline` (branch `main`)  
-**Deadline:** 6 December 2026, 23:59 IST  
-
-> **Note for AI Agents:** This project is **Track 2 (Visual Problem & Model Evaluation)**. Track 1 rules (`pallets/click`, `colinhacks/zod`, `open-source-parsers/jsoncpp`, Harbor `v0.25.x`, `nop`/`oracle` checks) **do NOT apply**.  
-> Use this document as the single source of truth for **coding agents**, **slide/PPT generation**, and **demo video scripting**.
+**Repository:** `https://github.com/Bhuvan171/sightline` (`main`)
 
 ---
 
-## 1. Executive Summary & Two-Stage Engineering Story
+## 1. Project Identity & Core Motivation
 
-We built an automated **disaster-response drone visual task factory** over **real terrain and real high-res aerial imagery**, exposing two distinct perception failures in frontier open-weight VLMs:
+**SightLine** is an automated visual task factory and diagnostic benchmark that measures whether modern vision-language models (VLMs) can **detect, localize, and count early-stage forest fires** from overhead drone-style aerial photography without being fooled by realistic natural look-alikes.
 
-1. **Module 1 — SightLine (3D Off-Camera Line-of-Sight)** *(fully evaluated across 16 open-weight VLMs from 8 families, 2B–32B, 2 LoRA fine-tunes, and 5 rule baselines).*
-   - Renders oblique drone-style views and top-down contour maps of real terrain (**AHN4 0.5 m lidar + BAG buildings + PDOK aerial photos** in South Limburg, Netherlands, and **Copernicus GLO-30 + Sentinel-2** in Chamoli, Uttarakhand, India).
-   - The image is taken from an elevated **camera**, while the question asks what a **drone hovering elsewhere** can see (e.g., *"Can the drone see the person at target B?"*).
-   - Every answer is triple-verified independently before any model sees the image (exact grid walk + Open3D BVH raycast + drone-eye depth render) and filtered for **≥ 8 px visual legibility**.
+### Why This Problem Matters
+Fire-watch drones and autonomous aerial monitoring systems are increasingly paired with multimodal AI to spot woodland ignitions before a surface burn crowns into an uncontrollable wildfire. In real wildfire operations, visual errors carry steep, asymmetric costs:
+- **False Negatives (Missed Ignitions):** Failing to detect a small smoldering spot beneath partial tree canopy—or under dusk haze—allows an early ignition to spread unchecked.
+- **False Positives (Decoy Confusion):** Mistaking morning mist wisps for smoke plumes, rust-colored autumn foliage for flames, or deep canopy shadows for burn scars dispatches scarce firefighting aircraft and ground crews to empty forest.
 
-2. **Module 2 — SightLine Fire-SAR (`sar-fire-v1`: Early-Stage Forest Fire Detection & Localization)** *(pivoted from the people-search pilot, built on 60 live forested PDOK scenes / 180 items with 0 drops, ready for the GPU vLLM panel).*
-   - Composites **physically grounded early-stage forest fires** onto **real 8 cm/px PDOK wooded aerial orthophotos** across 6 forested Dutch sites (`vijlenerbos`, `hoge_veluwe`, `veluwezoom`, `utrechtse_heuvelrug`, `amerongse_berg`, `speulderbos`).
-   - Each fire combines a jagged charred burn scar, `active` flame tongues or `smoldering` ember glow, optional partial tree-canopy occlusion, and a billowing directional smoke plume with subtle ground shadow — alongside **realistic wildfire false-positive distractors** (`mist`, `autumn_patch`, `dark_clearing`).
-   - Overlays a crisp **`0–100` numeric coordinate grid** and grades **S1** (Presence / Empty-Tile False Alarm), **S2** (`(x, y)` Ignition-Core Localization via 1-to-1 Hungarian bipartite matching at `±6` / `±10` Euclidean tolerance), and **S3** (Counting `0–3`), plus **counterfactual empty-vs-occupied twin pairs** and **cross-task consistency**.
+### Why Existing Benchmarks Do Not Test This
+Standard VLM benchmarks do not isolate this capability:
+- **Generic photo VQA (e.g., VQA v2):** Relies on crowdsourced labels over everyday photos rather than exact calibrated spatial coordinates over real overhead orthophotos, and lacks controlled counterfactual traps.
+- **Synthetic block-world reasoning (e.g., CLEVR):** Tests compositional logic on clean studio shapes rather than messy, high-clutter natural forest canopies, smoke translucency, and sensor noise.
+- **2D document/chart benchmarks (e.g., ChartQA):** Measure OCR and tabular arithmetic rather than open-terrain visual anomaly discrimination.
+- **Standard object detection datasets:** Test bounding-box regression on static pre-collected images without paired counterfactual empty-vs-occupied twins, controlled altitude/occlusion/lighting sweeps, or cross-task logical consistency probes.
 
-### Two Empirical Self-Audit Iterations (Key Strength for Judges)
-1. **SightLine 3D (`v1 → v2`):** In `v1`, 95% of Netherlands `no` items were decided by ~2 px ground bumps — geometrically true but visually illegible. `v2` added `gap_px >= 8 px` legibility filtering and a legible target sampler (`results/v1/` kept for the record).
-2. **SAR (`muted-people pilot → Fire-SAR pivot`):** On the 60-scene muted-people pilot (`22–32 px` at 30 m, `9–13 px` at 100 m), `Qwen3-VL-8B` answered `"nobody"` on 44/44 occupied tiles and `Gemma-4-26B` on 43/44, while 75–83% of their sparse marks hit rock/log/pack distractors — yet enlarging people in bright yellow looked artificial. We documented that failure honestly and pivoted to **early-stage forest fires** (`active` vs `smoldering`, `60m/100m/160m`, smoke plumes, canopy occlusion, `mist`/`autumn_patch`/`dark_clearing` traps) — visually identifiable by eye yet resistant to classical blob detection (`baseline-blob` S2 F1@6 = **18.4%**).
+**SightLine fills that gap:** every image is built programmatically from **real 8 cm/px aerial orthophotos**, paired with **exact ground-truth ignition coordinates**, **controlled physical difficulty knobs**, **hard look-alike wildfire decoys**, and **deterministic bipartite tolerance grading**.
 
 ---
 
-## 2. Alignment with Track 2 Judging Criteria & Deliverables
+## 2. Track 2 Evaluation Criteria Alignment
 
-| Criterion (Weight) | How Our Project Satisfies It |
+| Track 2 Criterion (Weight) | How SightLine Satisfies It |
 |---|---|
-| **Working implementation & repeatability (25%)** | Fully seeded, config-driven, end-to-end Python pipelines (`configs/v2.yaml`, `configs/sar.yaml`, `Makefile`, `Dockerfile`). SightLine 3D spans ~4,800+ scenes across 4 splits & 2 regions; Fire-SAR builds 60 live PDOK scenes in ~45s with 0 drops and runs cross-platform with zero OpenGL dependency. |
-| **Validity & validation evidence (25%)** | **SightLine 3D:** 3 independent solvers (`los.py`, `raycast.py`, `render.py`, <0.01% disagreement), `gap_px >= 8 px`, 71 unit/property tests (`tests/`), `scripts/verify_item.py` live triple-verification tool, shortcut balancing (camera=50%, majority=50%), text height-table ablation (99–100%).<br>**Fire-SAR:** Exact ignition-core GT, `min_contrast >= 18.0`, `images_verify/` QC overlays with 4× zoom strips, `baseline-blob` DoG anomaly detector (`S2 F1@6 = 18.4%`), 17 unit/mutation tests (`tests/test_sar.py`). |
-| **Meaningful variation (20%)** | **SightLine 3D:** T1 (yes/no), T2 (multi-target set), T4 (lowest altitude), counterfactual twins, monotonic ladders, two-way symmetry, text height table, LLM-rewritten incident briefs (`sightline/briefs.py`), oblique vs. top-down views, NL vs. Himalaya.<br>**Fire-SAR:** S1 (presence), S2 (`(x, y)` localization), S3 (counting), empty-vs-occupied twins, cross-task consistency, and 6 knobs (`60m`/`100m`/`160m` altitude, `low`/`high` clutter, `active`/`smoldering` fire stage, `none`/`partial` occlusion, `clear`/`dusk_haze` lighting, `0–3` fire count). |
-| **Original approach & engineering judgement (15%)** | Novel off-camera 3D visibility + physically grounded early wildfire localization; two documented empirical iterations (`v1 → v2`, `people → fire`); candid limitations (admitting LoRA mostly learned height cue); GPU budgeting in `configs/models.yaml`. |
-| **Practical impact & communication (15%)** | Disaster drone ops (radio-relay placement, flood/landslide rescue, early wildfire ignition spotting where false negatives miss fires and false positives waste aerial tankers on morning mist/autumn foliage); interactive HTML reports (`site/index.html`, `site/sar.html`). |
-
-### Five Submission Deliverables (Participant Guide Page 3)
-1. **Runnable Source Code:** Clean repo + `Makefile` + `Dockerfile` + `README.md`.
-2. **Sample Outputs:** `results/v1/`, `results/v2/` (16 VLMs + 2 fine-tunes + 5 baselines), `results/sar/` (baselines ready; GPU VLM panel pending on Fire-SAR), `site/img/q/` (72 images), `site/sar_img/` (48 images + QC crops), `docs/validation/sar_items_sample.jsonl`.
-3. **Validation Evidence:** `docs/validation/pytest.log`, `docs/validation/pytest_dockerfile_env_py311.log` (85 passed in Dockerfile env), `docs/validation/v2_*_build_log.json`, `docs/validation/sar_build_log.json`, `tests/test_sar.py` (17 tests).
-4. **Technical Explanation:** `README.md`, `TerrainSight_Brief.md`, `docs/superpowers/specs/2026-12-02-sightline-design.md`, and this `PROJECT_CONTEXT.md`.
-5. **Walkthrough Demo:** Script in `docs/demo_script.md` (and Section 8 below) — ready to record the final 2–3 minute video.
+| **Working implementation & repeatability (25%)** | Fully seeded (`--seed 42`), config-driven (`configs/sar.yaml`), single-command Python pipeline (`make build`, `make test`, `make report`), lean `Dockerfile`, and resumable local vLLM / OpenRouter evaluation (`scripts/sar_panel.py`, `sightline/sar_eval.py`). Builds 60 live forested scenes in ~45 s with 0 drops. |
+| **Validity & validation evidence (25%)** | Ground truth is exact by construction (placed ignition cores). Strict legibility & spacing gates (`min_contrast >= 18.0`, `min_core_px >= 10`, `min_sep_u >= 14.0`, `min_edge_margin_u >= 7.0`). Human-auditable QC images (`images_verify/`) draw green `±6` circles, orange decoy boxes, and 4× zoom crops around every fire. A classical Difference-of-Gaussians anomaly detector (`baseline-blob`) scores only **18.4% S2 F1@6**, proving models cannot exploit compositing seams. Covered by 17 unit, parser, and mutation tests (`tests/test_sar.py`, `docs/validation/pytest.log`). |
+| **Meaningful variation (20%)** | Three distinct task types (**S1** presence, **S2** `(x, y)` coordinate localization, **S3** counting), **7 counterfactual empty-vs-occupied twin pairs**, **cross-task consistency** checks, and **6 controlled visual difficulty knobs** (`altitude_tier`: `60m`/`100m`/`160m`; `clutter_tier`: `low`/`high`; `fire_stage`: `active`/`smoldering`; `occlusion`: `none`/`partial`; `lighting`: `clear`/`dusk_haze`; `n_fires`: `0–3`). |
+| **Original approach & engineering judgement (15%)** | Multi-layer domain-warped FBM fire synthesis + matched local sensor noise + explicit look-alike decoys (`mist`, `autumn_patch`, `dark_clearing`); clean empirical isolation of opposite VLM operating regimes (trigger-happy `Qwen3-VL-8B` vs. overly cautious `Gemma-4-26B-A4B`) and exact attribution of false alarms to decoys. |
+| **Practical impact & communication (15%)** | Clear wildfire-watch framing, deterministic Hungarian tolerance scoring, standalone interactive HTML leaderboard & SVG Map Inspector (`site/index.html`), and reproducible CLI / Docker workflows. |
 
 ---
 
-## 3. Complete Repository Map
+## 3. End-to-End Pipeline Architecture
 
-### Configs & Infrastructure
-- `configs/v1.yaml`, `configs/v2.yaml` — SightLine 3D LoS build configs (`v2` adds `legible: gap_px >= 8.0`).
-- `configs/models.yaml` — 18 vLLM model definitions across 8 families (`Qwen`, `Gemma`, `GLM`, `InternVL`, `MiMo`, `Mistral`, `Molmo`, `Nemotron`), precision, `think`, `fold_system`, and `args`.
-- `configs/sar.yaml` — Fire-SAR config (`version: sar-fire-v1`, `1024×1024`, `border_px: 40`, `strict: 6.0`, `relaxed: 10.0`, `60m/100m/160m` altitudes, 6 forested Dutch PDOK sites).
-- `Dockerfile`, `Makefile` (`test`, `report`, `build-smoke`, `sar-test`, `sar-build`, `sar-report`, `sar-panel`), `pyproject.toml`.
+```text
+1. Aerial Tile Fetch & Clutter Scoring   [sightline/sar_fetch.py]
+   └─> Downloads 8 cm/px Actueel_orthoHR tiles (EPSG:28992) across 6 Dutch forests
+       via PDOK WMS 1.3.0 (or loads custom images via --local-dir).
+   └─> Computes Sobel luminance gradient clutter_score -> splits low / high at median.
 
-### SightLine 3D LoS (`sightline/`)
-- `fetch.py` / `prepare.py` — Downloads AHN4 0.5 m DSM/DTM, BAG building footprints, PDOK 2020 aerial photos, Copernicus GLO-30, Sentinel-2.
-- `terrain.py` — Single consistent triangulated mesh (`DTM + BAG building footprints at DSM height`).
-- `los.py` — **Solver A:** Exact piecewise-linear grid walk with Earth curvature/refraction (`k = 0.13`) and critical height $h^*$.
-- `raycast.py` — **Solver B:** Open3D BVH raycasting against the exact same triangle mesh.
-- `render.py` — **Solver C + View Renderer:** PyRender (`EGL` on Linux) oblique camera view + top-down contour map + baked Lambertian hillshade + drone-eye depth check.
-- `scene.py`, `items.py`, `briefs.py`, `validate.py` — Stratified sampling, `T1`/`T2`/`T4`/`sym`/`twin_alt`/`ladder`/`text` generation, two-family LLM briefs (`gemma-4-26b-a4b` writer + cross-family read-back), label collision & balance checks.
-- `evaluate.py`, `baselines.py`, `metrics.py`, `report.py` — Async vLLM evaluator, 5 rule baselines, scene-bootstrap 95% CIs, and `site/index.html` builder.
-- `finetune/make_sft.py`, `finetune/make_subset.py`, `finetune/train.py` — Solver-reasoned SFT data + LoRA training for `Qwen3-VL-8B-Instruct`.
-- `scripts/verify_item.py` — Live single-item verification printing Solvers A, B, C, brute-force 200k-sample cross-check, and pixel legibility.
+2. Physically Grounded Synthesis         [sightline/sar_synth.py + sightline/sar_build.py]
+   └─> Places 2–4 wildfire decoys (mist, autumn_patch, dark_clearing) + 0–3 fires.
+   └─> Composites 4-layer fires (burn scar + flames/embers + canopy occlusion + smoke plume)
+       and enforces min_contrast >= 18.0.
+   └─> Applies clear vs. dusk_haze lighting, frames with 0–100 coordinate grid (1024x1024).
+   └─> Saves data/sar/images/*.jpg, data/sar/images_verify/*_gt.jpg, scenes.jsonl,
+       items.jsonl, and build_log.json.
 
-### SightLine Fire-SAR (`sightline/sar_*.py`)
-- `sar_fetch.py` — Fetches 8 cm/px `Actueel_orthoHR` tiles from PDOK WMS (or `--local-dir`), computes Sobel luminance `clutter_score` split into `low`/`high`.
-- `sar_synth.py` — `map_to_px` / `px_to_map` (`0–100` <-> `1024×1024` with `border_px=40`), domain-warped FBM `composite_fire` (charred scar, `active` flame tongues / `smoldering` embers, partial canopy occlusion, billowing downwind smoke plume + ground shadow), `composite_distractor` (`mist`, `autumn_patch`, `dark_clearing`), `apply_lighting` (`clear` / `dusk_haze`), `draw_coord_grid`, and `draw_verify_overlay` (green `±6` circles + 4× zoom strip).
-- `sar_build.py` — Builds balanced scenes + counterfactual empty-vs-occupied twin pairs, enforces legibility (`min_core_px=10`, `min_contrast=18.0`, `min_edge_margin_u=7.0`, `min_sep_u=14.0`), emits `S1`/`S2`/`S3` items (`data/sar/items.jsonl`, `scenes.jsonl`, `build_log.json`).
-- `sar_metrics.py` — `parse_sar_answer`, 1-to-1 Hungarian matcher (`scipy.optimize.linear_sum_assignment`), distractor-triggered FP check, twin & cross-task consistency metrics, `fire_stage` breakdown, plus `random`, `majority`, and classical DoG `blob` baselines.
-- `sar_eval.py` — Async OpenAI-compatible evaluator supporting `--provider local|openrouter|openai|gemini`, `--fold-system`, `--top-p`, resumable JSONL output.
-- `sar_report.py` — Builds `site/sar.html` with leaderboard, knob breakdowns (`altitude_tier`, `clutter_tier`, `fire_stage`, `occlusion`, `lighting`), and interactive SVG Map Inspector.
-- `scripts/sar_panel.py` & `scripts/sar_table.py` — Runs cached vLLM models from `configs/models.yaml` on `data/sar/items.jsonl`, refreshes `results/sar/` + `site/sar.html`, and prints markdown leaderboard tables for `README.md`.
+3. Non-Model Baselines                   [sightline/sar_metrics.py]
+   └─> Generates baseline-random, baseline-majority, and baseline-blob (multi-scale DoG).
 
-### Tests & Validation Docs
-- `tests/test_*.py` — 71 existing SightLine tests (`48` non-render + `23` render/scene/items requiring Linux EGL/OSMesa).
-- `tests/test_sar.py` — 17 offline Fire-SAR tests (coords, `active`/`smoldering` fire contrast & plume visibility, `mist`/`autumn_patch`/`dark_clearing` distractors, S1/S2/S3 parsing, Hungarian matching + mutation tests, end-to-end build/baselines/oracle/report smoke test).
-- `docs/validation/` — `pytest.log`, `pytest_dockerfile_env_py311.log`, `v2_*_build_log.json`, `sar_build_log.json`, `sar_items_sample.jsonl`.
+4. VLM Evaluation (vLLM or OpenRouter)   [sightline/sar_eval.py + scripts/sar_panel.py]
+   └─> Sends base64 1024x1024 gridded image + prompt -> parses Answer: ...
+       -> grades S1, S2 (Hungarian @ ±6 / ±10), S3 -> results/sar/<model>.jsonl.
 
----
+5. Aggregation & Interactive Report      [sightline/sar_report.py + scripts/sar_table.py]
+   └─> Computes leaderboard, knob breakdowns, twin-pair accuracy, consistency, distractor FPs.
+   └─> Builds standalone site/index.html with interactive SVG Map Inspector.
+```
 
-## 4. Verified Results & Hard Numbers (Safe to Quote in Slides & Video)
+### Real Woodland Sources (`configs/sar.yaml`)
+The generator fetches 18 tiles (`3` simulated altitudes × `6` forested Dutch sites, CC BY 4.0) from PDOK's `Actueel_orthoHR` WMS service (`EPSG:28992`):
+- `vijlenerbos` (`[196200, 309200]`) — mixed broadleaf/conifer hillside forest
+- `hoge_veluwe` (`[185000, 455000]`) — dense pine woodland with heath clearings
+- `veluwezoom` (`[198500, 449500]`) — rolling forested ridge
+- `utrechtse_heuvelrug` (`[153500, 450500]`) — dense mixed woodland
+- `amerongse_berg` (`[161500, 445800]`) — high-canopy forest
+- `speulderbos` (`[174500, 473500]`) — ancient beech/oak woodland
 
-### A. SightLine 3D LoS Results (`results/v2/`, Shared Leaderboard: 266 NL / 480 Himalaya Drone-View Yes/No)
-
-| Model / Rule | NL % (95% CI) | Himalaya % (95% CI) | Where Height Rule Is Wrong % | Height Table (Text) % | Says "Yes" When Blocked % |
-|---|---:|---:|---:|---:|---:|
-| **Qwen3.8-27B-INT4** *(reasoning)* | **61.7** (56.0–67.5) | 50.0 (45.3–54.3) | 48.6 | 98.8 | 54.9 |
-| *Rule: a higher drone sees more* | *59.8 (53.9–66.0)* | *51.7 (47.4–56.0)* | *–* | *–* | *40.6* |
-| **Qwen3-VL-32B-Instruct-FP8** | 59.0 (53.0–64.4) | 51.2 (46.7–55.9) | **60.7** *(61.8 on full 969)* | 77.5 | 71.4 |
-| **Gemma-4-31B-it-AWQ-4bit** | 57.5 (51.8–63.1) | 50.6 (46.0–55.0) | 51.4 | **100.0** | **33.1** |
-| **Qwen3-VL-8B + LoRA (NL)** | 57.5 (51.5–63.7) | 52.1 (47.9–56.3) | 42.1 | 62.5 | 68.4 |
-| **Qwen3-VL-30B-A3B-FP8** | 54.5 (48.5–60.1) | 54.0 (49.6–58.5) | 48.6 | 70.0 | 69.9 |
-| **Qwen3-VL-8B-Instruct** *(base)* | 50.0 (43.9–56.3) | 48.3 (44.3–52.6) | 49.5 | 51.2 | 97.7 |
-| **Qwen3-VL-8B-Thinking** | 48.9 (43.2–54.9) | 50.6 (46.8–54.9) | 48.6 | 56.2 | 99.2 |
-| *Rule: copy camera / majority* | *50.0* | *50.0* | *–* | *–* | *90.2 / 100.0* |
-
-**Key SightLine 3D Findings:**
-- **Full NL set (2,386 T1 oblique items):** `Qwen3-VL-8B` jumps from **49.4%** → **64.8%** after LoRA (vs. height rule **59.4%**), but scores **48.5%** on the 969 items where the height rule fails (`Qwen3-VL-32B` gets **61.8%** there). Mixing Himalayan training data yields **62.1%** NL / **50.1%** Himalaya (99.7% "yes" rate).
-- **Strong "yes" bias:** Median model says *"yes"* to **82%** of blocked views (2B–8B models say *"yes"* 95–100% of the time).
-- **Perception vs. geometry gap:** Models ace the exact text height table (`Gemma-4-31B`: **100%** shared / **99.0%** full; `Qwen3.8-27B`: **98.8%**) yet fail from the rendered photo (~57.5–61.7%).
-- **T2 multi-target set (16 classes, random = 6.25%):** `Gemma-4-31B` = **34.5%** (`n=148`), `Qwen3-VL-32B` = **20.9%**, `Qwen3-VL-8B-ft` = **55.4%**.
-- **T4 lowest height (5 classes, random = 20%):** Mode collapse — `Gemma-4-31B` = **2.1%**, `Qwen3-VL-32B` = **4.3%** (picks `90 m` on 40/47 items), `Qwen3-VL-8B-ft` = **38.3%** (predicts `20 m` on 47/47 items).
-
-### B. SAR People Pilot (Why We Pivoted) vs. New Fire-SAR (`sar-fire-v1`)
-- **People Pilot Failure (60 scenes, 180 items):** `Qwen3-VL-8B` (S2 F1@6 = 29.4%, S1 acc = 26.7%) said `yes` on **0/44** occupied tiles; `Gemma-4-26B` (S2 F1@6 = 28.6%, S1 acc = 28.3%) said `yes` on **1/44**; 75–83% of their sparse marks hit distractors; **0%** twin pairs right.
-- **New Fire-SAR (`sar-fire-v1`) 60-Scene Build (180 items, 0 drops):**
-  - `by_altitude`: `60m: 20, 100m: 20, 160m: 20` | `by_clutter`: `low: 30, high: 30`
-  - `by_fire_stage`: `active: 18, smoldering: 26, none (empty): 16` | `by_occlusion`: `none: 45, partial: 15` | `by_lighting`: `clear: 43, dusk_haze: 17`
-  - **Baselines:**
-
-| Baseline | S1 Presence Acc | S1 Empty FPR | S2 F1 @±6 | S2 F1 @±10 | S3 Count Acc | S3 MAE |
-|---|---:|---:|---:|---:|---:|---:|
-| `*baseline-majority*` | 73.3% | 100.0% | 26.7% | 26.7% | 35.0% | 0.80 |
-| `*baseline-blob*` *(DoG CV)* | 55.0% | 43.8% | **18.4%** *(17.0% active / 7.6% smoldering)* | 18.4% | 23.3% | 1.20 |
-| `*baseline-random*` | 53.3% | 37.5% | 6.7% | 8.6% | 23.3% | 1.13 |
-
-*(VLM Fire-SAR panel results will populate `results/sar/*.jsonl` after running `scripts/sar_panel.py` on the GPU server.)*
-
-### C. Positioning vs. Existing Benchmarks (For Related Work Slide)
-- **CLEVR:** Programmatic exact GT + knobs, but synthetic tabletop blocks & camera-relative relations (saturated ~95%+). SightLine moves to **real terrain & off-camera 3D geometry** (~50–62%).
-- **ChartQA:** Exact underlying numeric data; SightLine's text height-table ablation plays the same diagnostic role as giving a chart's raw CSV table to isolate **perception failure vs. reasoning failure**.
-- **VQA v2:** Real-world visual complexity + paired complementary counterfactuals; SightLine uses **counterfactual twins** (altitude twins in 3D LoS; empty-vs-occupied twins in Fire-SAR) with **exact programmatic GT** rather than noisy crowdsourced labels.
+Each tile is fetched at a real-world ground span matching the simulated drone altitude:
+- **`60m`:** `85.0 m` ground span (`22–32 px` ignition core; `~8.3 cm/px`)
+- **`100m`:** `140.0 m` ground span (`15–22 px` ignition core; `~14.8 cm/px`)
+- **`160m`:** `220.0 m` ground span (`10–15 px` ignition core; `~23.3 cm/px`)
 
 ---
 
-## 5. Technical Gotchas & Environment Notes (For Coding Agents)
+## 4. Physically Grounded Synthesis & Anti-Shortcut Design (`sightline/sar_synth.py`)
 
-1. **`data/` is gitignored:** Large intermediate `data/` directories are not committed. Regenerate Fire-SAR via `make sar-build`; sample images live in `site/img/q/` and `site/sar_img/`.
-2. **`pyrender` vs. `PyOpenGL` pin conflict:** `pyproject.toml` lists both `pyrender==0.1.45` (pins `PyOpenGL==3.1.0`) and `PyOpenGL==3.1.7`. Install with `pip install --no-deps pyrender==0.1.45` (already handled in `Dockerfile`).
-3. **OpenGL platform (`EGL` vs. `OSMesa` vs. macOS):**
-   - `sightline/render.py` defaults `PYOPENGL_PLATFORM=egl` (Linux GPU headless rendering).
-   - `Dockerfile` uses `PYOPENGL_PLATFORM=osmesa` for CPU Docker containers.
-   - On macOS, render tests fail (`EGL` unavailable), while all 48 non-render SightLine tests + 17 Fire-SAR tests (`65 passed`) run cleanly; `open3d==0.18.0` avoids `/opt/homebrew/opt/libusb` on macOS arm64 without `/opt/homebrew`.
-4. **vLLM model quirks (`configs/models.yaml`):**
-   - `molmo2-o-7b` requires `--fold-system`; reasoning models (`think: true`) use `--temperature 0.6 --top-p 0.95 --max-tokens 4096`; `scripts/serve.sh` requires a `tmux` session named `sightline`.
+A major pitfall in synthetic visual benchmarks is producing flat, circular, or overly bright overlays that either look artificial or let simple pixel-thresholding detectors cheat. SightLine solves this with multi-octave domain-warped procedural synthesis and matched noise:
+
+### Multi-Octave Fractal Warping (`_fbm_noise`)
+All scars, flame fronts, smoke billows, and decoy contours are modulated by 3-octave 2D Gaussian-filtered fractal noise and **anisotropically domain-warped along the wind vector** (`wind_deg`), producing jagged, asymmetric organic silhouettes instead of circular stamps.
+
+### Four-Layer Forest Fire Composition (`composite_fire`)
+1. **Charred Burn Scar:** Darkens the underlying forest floor multiplicatively (`78%` for `active`, `72%` for `smoldering`) with a subtle warm ash tint (`[58, 54, 50]`), preserving real branch and foliage texture underneath.
+2. **Incandescent Flame Front / Embers:**
+   - **`active`:** Asymmetric ragged flame tongues concentrated along the downwind edge of the scar, shaded from deep orange-red (`#dc4e12`) to amber-yellow (`#ffcb47`), plus a soft warm radial glow cast onto adjacent foliage.
+   - **`smoldering`:** Subtle dull ember specks (`[205, 76, 18]`) inside the dark char core with minimal glow—visually subtle and realistic for early-stage ignition.
+3. **Partial Canopy Occlusion (`occlusion == "partial"`):** Borrows a jagged, Gaussian-feathered patch of neighboring forest canopy and blends it over ~35% of one side of the burn core/embers *before* rendering the rising smoke plume above the treetops.
+4. **Directional Drifting Smoke Plume & Ground Shadow:** A billowing conical plume (`4.2×–5.8× core_px` long, peaking at `alpha = 0.76–0.82`) originates strictly at the ignition core `(cx_px, cy_px)` and drifts downwind, transitioning from warm charcoal-ash grey near the burn source to cooler grey-white downwind, accompanied by an offset multiplicative ground shadow and matched local sensor noise.
+
+### Three Look-Alike Wildfire Decoys (`composite_distractor`)
+Each decoy mimics **one** visual cue of a real wildfire while lacking the full physical signature:
+- **`mist`:** Translucent, wind-elongated morning fog/cloud wisp (`[224, 230, 236]`, max alpha `0.62`). *Mimics smoke color/texture, but has no dark burn scar, no point origin, and no embers.*
+- **`autumn_patch`:** Domain-warped jagged rust/ochre tree crown (`R: 160–188, G: 98–124, B: 46–66`) modulated by local canopy luminance. *Mimics warm orange flame hues, but has no black char and no smoke plume.*
+- **`dark_clearing`:** Jagged shadowed clearing or peat pond (`52%` multiplicative darkening). *Mimics charred ground darkness, but has no glow and no smoke.*
+
+### Atmospheric Lighting & Coordinate Grid
+- **`dusk_haze` (`apply_lighting`):** Applies a cool blue-slate afternoon/dusk shift (`[0.82, 0.86, 0.96]`) plus soft atmospheric scattering haze.
+- **`0–100` Coordinate Grid (`draw_coord_grid`):** Frames the `944×944` aerial tile inside a `40 px` dark border (`1024×1024` total), drawing crisp dual-tone gridlines and numeric ticks every `10` units (`0..100`) on all four margins (`X` left→right, `Y` top→bottom).
+- **Exact Bijective Mapping:**
+  ```text
+  px = 40 + (x_u / 100.0) * 944
+  py = 40 + (y_u / 100.0) * 944
+  ```
 
 ---
 
-## 6. Slide Deck (PPT) Blueprint (12 Slides)
+## 5. Dataset Composition, Tasks & Prompts
 
-1. **Title:** *SightLine & SightLine Fire-SAR — Stress-Testing Off-Camera Terrain Geometry & Early Wildfire Detection in VLMs* | Innodata AI Hackathon 2026 · Track 2.
-2. **Real-World Problem & Why Errors Matter:** Disaster drone ops — (a) radio-relay / rescue line-of-sight (false `yes` = lost comms), (b) early wildfire spotting (false negative = missed ignition; false positive = wasted air tanker on morning mist or autumn foliage).
-3. **Why Existing Benchmarks Miss This:** Comparison table vs. **CLEVR**, **ChartQA**, **VQA v2**.
-4. **Module 1 — SightLine 3D Line-of-Sight Pipeline:** AHN4 (0.5 m) + BAG + Copernicus/Sentinel-2 → **3 independent solvers** (<0.01% disagreement) → `v1 → v2` `gap_px >= 8 px` legibility fix. *Visuals:* `site/img/q/nl_test-69GN2_0-40033-T1-B-oblique-base-45.jpg` vs `..._drone.jpg`.
-5. **Task Diversity & Shortcut Controls (SightLine 3D):** T1, T2, T4, Twins, Ladders, Symmetry, Text Height Table, LLM Incident Briefs (`gemma-4-26b-a4b` writer + cross-family read-back), blind baselines (`camera=50%`, `majority=50%`, `height rule=59.8%`).
-6. **SightLine 3D Findings (16 VLMs, 8 Families):** `Qwen3.8-27B` **61.7%** overall / **48.6%** where height rule fails; `Qwen3-VL-32B` **60.7%** shared / **61.8%** full 969 where rule fails; **99–100%** on text height table vs **57.5–61.7%** on photo; median **82% "yes" bias**; Himalaya ~50%.
-7. **LoRA Fine-Tuning Diagnostic (`Qwen3-VL-8B`):** `49.4% → 64.8%` on unseen NL tiles, *but* `48.5%` where height rule fails (`50.1%` Himalaya) — proving naive SFT mostly learns the height cue.
-8. **Empirical Pivot (People Pilot → Forest Fire SAR):** Show why we pivoted: on the muted-people pilot `Qwen3-VL-8B` said `yes` on 0/44 occupied tiles and `Gemma-4-26B` on 1/44 (too vague; giant yellow people looked fake). Forest fires are physically grounded, visually identifiable, and safety-critical.
-9. **Module 2 — SightLine Fire-SAR (`sar-fire-v1`) Pipeline:** 8 cm/px wooded PDOK sites + jagged charred scar + `active`/`smoldering` fire + partial canopy occlusion + billowing smoke plume + `mist`/`autumn_patch`/`dark_clearing` distractors + `0–100` grid. *Visuals:* `site/sar_img/sar_0001.jpg`, `site/sar_img/sar_0001_gt.jpg`, `site/sar_img/sar_0003_gt.jpg`, `site/sar_img/sar_0017_gt.jpg`.
-10. **Fire-SAR Tasks, Knobs & Anti-Shortcut Validation:** S1 (Presence/Empty FPR), S2 (`(x, y)` Hungarian matching at `±6`/`±10`), S3 (Counting), empty-vs-occupied twins (`sar_0002.jpg` vs `sar_0003_gt.jpg`), cross-task consistency, 6 knobs. `baseline-blob` DoG detector scores only **18.4% S2 F1@6** (`7.6%` on smoldering).
-11. **Fire-SAR VLM Leaderboard & Failure Analysis:** *(Populate from `scripts/sar_table.py` & `site/sar.html` after GPU run — show S2 F1@±6/±10, `active` vs `smoldering`, `60m → 160m` altitude drop, `mist`/`autumn_patch` false alarms, and SVG inspector screenshots).*
-12. **Engineering Rigor, Repeatability & Limitations:** 88 automated tests (unit + property + mutation), `Dockerfile`, `scripts/verify_item.py`, honest limitations (trees excluded in 3D mesh; composited RGB smoke/flames vs thermal IR; no human ceiling study yet).
+### 60-Scene Build Summary (`data/sar/build_log.json` / `docs/validation/sar_build_log.json`)
+- **Total scenes:** `60` (`0` scenes dropped by `min_contrast >= 18.0`; `1` low-contrast placement retried cleanly)
+- **Total items:** `180` (`60 × 3` tasks: S1, S2, S3)
+- **Total fires placed:** `76` across `44` occupied scenes (`16` empty decoy-only scenes)
+- **Total distractors placed:** `181` (`64` `autumn_patch`, `61` `dark_clearing`, `56` `mist`)
+- **Counterfactual twin pairs:** `7` pairs (`14` scenes sharing the exact same background tile, wind, lighting, and decoy placements—once with `0` fires and once with `1` fire added)
+- **Knob distributions:**
+  - `altitude_tier`: `60m: 20`, `100m: 20`, `160m: 20`
+  - `clutter_tier`: `low: 30`, `high: 30`
+  - `fire_stage`: `active: 18`, `smoldering: 26`, `none (empty): 16`
+  - `occlusion`: `none: 45`, `partial: 15`
+  - `lighting`: `clear: 43`, `dusk_haze: 17`
+  - `n_fires`: `0: 16`, `1: 21`, `2: 14`, `3: 9`
+  - `site`: `vijlenerbos: 11`, `hoge_veluwe: 10`, `veluwezoom: 10`, `utrechtse_heuvelrug: 10`, `amerongse_berg: 10`, `speulderbos: 9`
+
+### Exact Prompts Sent to Every VLM (`sightline/sar_eval.py` & `sightline/sar_build.py`)
+- **System prompt:**
+  > *You are evaluating a top-down aerial drone image for early-stage forest fire detection. Reason concisely in at most 4 short sentences, then end your response with the final answer line in the exact requested format.*
+- **User payload:** Base64-encoded `1024×1024` gridded JPEG + one of three prompts:
+  - **S1 (Presence):** *"This is a top-down aerial drone image of wooded terrain with a 0-100 coordinate grid (X from 0 left to 100 right; Y from 0 top to 100 bottom). Are any forest fires (active flames or smoldering burn spots with smoke) visible anywhere in the terrain? Ignore low mist/cloud wisps, orange autumn foliage, and dark shadows. Finish with a final line 'Answer: yes' or 'Answer: no'."*
+  - **S2 (Ignition-Core Localization — core task):** *"...Locate every forest fire (active flame or smoldering burn core with smoke) and give the (x, y) coordinate of each fire's ignition core (where the charred spot / smoke originates, not the downwind smoke tip) on the 0-100 scale, or none if no fire is present. Ignore mist/clouds, autumn foliage, and dark shadows. Finish with a final line like 'Answer: (34, 72), (81, 19)' or 'Answer: none'."*
+  - **S3 (Counting):** *"...How many distinct forest fires (active or smoldering burn spots with smoke) are visible in the terrain? Ignore mist/clouds, autumn foliage, and dark shadows. Finish with a final line like 'Answer: 2' or 'Answer: 0'."*
 
 ---
 
-## 7. 3-Minute Walkthrough Video Script & Shot List
+## 6. Grading Math, Diagnostic Metrics & Baselines (`sightline/sar_metrics.py`)
 
-*(Also see `docs/demo_script.md` from commit `a193cdc`.)*
+- **Parsing (`parse_sar_answer`):** Strips `</think>` reasoning blocks and markdown formatting, extracts the **last** `Answer: ...` line, and parses `yes`/`no` (`S1`), valid `[0, 100]` `(x, y)` pairs or `none` → `[]` (`S2`), or integer count (`S3`). Unparseable outputs (`None`) count as wrong.
+- **1-to-1 Hungarian Bipartite Matching (`match_points`):** Builds the pairwise Euclidean distance matrix between predicted points and ground-truth ignition cores, solves optimal assignment with `scipy.optimize.linear_sum_assignment`, and counts a match as a **True Positive (TP)** iff `distance <= tol`:
+  - **Strict tolerance:** `tol = 6.0` map units (`~1.13%` of total map area)
+  - **Relaxed tolerance:** `tol = 10.0` map units (`~3.14%` of total map area)
+  - Unmatched predictions are **False Positives (FP)** (preventing duplicate guesses on a single fire from inflating recall); missed ground-truth fires are **False Negatives (FN)**.
+  - Empty-tile prediction `"none"` (`[]`) on a `0`-fire scene scores `precision = 1.0, recall = 1.0, f1 = 1.0, exact_match = True`.
+- **Decoy Attribution (`distractor_fp`):** Checks every unmatched FP prediction against placed decoy centers within `tol`, reporting the share of all FPs triggered by `mist`, `autumn_patch`, or `dark_clearing`.
+- **Diagnostic Consistency Metrics:**
+  - **Twin Pair Both Right (`s2_twin_both_ok`):** Fraction of the 7 empty-vs-occupied counterfactual twin pairs where *both* the empty copy and the single-fire copy achieve S2 strict `exact_match`.
+  - **Cross-Task Consistency (`cross_task_consistency`):** Fraction of scenes where the model's `S1` (`yes/no`), `S2` (number of predicted coordinates), and `S3` (predicted integer count) are mutually consistent (`(p1 == "yes") == (len(p2) > 0) == (p3 > 0)` and `len(p2) == p3`).
+- **Three Non-Model Baselines:**
+  - `baseline-random`: Uniform random S1 (`yes/no`), `0–3` random coordinates, random S3 count (`0–3`).
+  - `baseline-majority`: Always predicts most frequent label per task (`S1: "yes"`, `S2: []` / `"none"`, `S3: 1`).
+  - `baseline-blob`: Classical computer-vision saliency detector running multi-scale Difference-of-Gaussians (`sigma=2` vs. `sigma=9`) on each image (with 10-unit gridlines masked out) and picking up to 3 local maxima above `median + 6 * MAD`.
 
-- **0:00 – 0:30 | Problem & Dual Benchmark Framing** *(Show `site/index.html` hero + `nl_test-69GN2_0-40033-T1-B-oblique-base-45.jpg` vs `_drone.jpg`)*
-  - "Disaster drones need two visual skills: judging 3D line-of-sight from off-camera altitudes, and spotting early wildfires over dense forest. We built **SightLine** and **SightLine Fire-SAR** to test both with exact geometric ground truth."
-- **0:30 – 1:10 | SightLine 3D Triple-Check & Live Findings** *(Run `scripts/verify_item.py`, then scroll `site/index.html` leaderboard & Text Height Table chart)*
-  - "Every 3D answer is verified three independent ways—exact grid walk, Open3D raycast, and drone depth render—with an 8-pixel legibility filter. Across 16 open-weight VLMs, models hit 99–100% on the text height table but only ~50–62% from the photo, leaning on a blind height cue with an 82% yes-bias."
-- **1:10 – 1:40 | Engineering Iteration: People Pilot → Fire-SAR** *(Briefly mention the 0/44 people pilot, then open `site/sar_img/sar_0001.jpg`, `sar_0001_gt.jpg`, and `sar_0003_gt.jpg`)*
-  - "Our initial top-down people pilot was too ambiguous—models answered 'nobody' on 43–44 of 44 occupied tiles. So we pivoted to early-stage forest fires: jagged charred scars, active flames or smoldering embers, canopy occlusion, and drifting smoke plumes against mist, autumn foliage, and dark clearing distractors."
-- **1:40 – 2:35 | Fire-SAR Live Results & Interactive Map Inspector** *(Open `site/sar.html`, toggle GT green ±6 circles, distractors, and VLM `(x, y)` crosses on `sar_0001` / `sar_0002` / `sar_0003`)*
-  - "Classical blob detection gets just 18.4% F1, proving no compositing-artifact shortcut. Our map inspector plots every VLM's predicted ignition coordinates against ground truth and distractors across 60m–160m altitudes and active vs. smoldering fires."
-- **2:35 – 3:00 | Repeatability & Wrap-Up** *(Show `pytest -q` + `Dockerfile`)*
-  - "Everything is seeded, covered by 88 automated tests, and packaged in Docker for one-command reproduction. Thank you."
+---
+
+## 7. Complete Empirical Results & Case Studies
+
+### Main Leaderboard (`results/sar/`, 60 Scenes / 180 Questions)
+
+| Model / Baseline | S2 F1 @±6 | S2 F1 @±10 | S2 Recall @±6 | S1 Acc | Empty-Tile FPR | S3 MAE | Twin Pair Both Right | Cross-Task Consistency |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **qwen3-vl-8b** (`Qwen/Qwen3-VL-8B-Instruct`) | **54.2%** | **56.6%** | **64.7%** | **80.0%** | 50.0% | 1.05 | **28.6%** | 73.3% |
+| **gemma-4-26b-a4b** (`cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`) | 42.2% | 42.2% | 43.6% | 43.3% | **6.2%** | 0.97 | 0.0% | 58.3% |
+| *baseline-majority* | 26.7% | 26.7% | 26.7% | 73.3% | 100.0% | **0.80** | 0.0% | 0.0% |
+| *baseline-blob* *(DoG CV)* | 18.4% | 18.4% | 18.1% | 38.3% | 37.5% | 1.20 | 0.0% | 100.0% |
+| *baseline-random* | 6.7% | 8.6% | 6.7% | 53.3% | 37.5% | 1.13 | 0.0% | 6.7% |
+
+### Detailed S2 F1 @±6 Breakdowns by Knob (`scripts/sar_table.py`)
+
+| Model | Fire Stage (`active` / `smoldering`) | Occlusion (`none` / `partial`) | Clutter (`low` / `high`) | Lighting (`clear` / `dusk_haze`) | Altitude (`60m` / `100m` / `160m`) | Decoy Share of FPs | S3 Bias |
+|---|---|---|---|---|---|---|---|
+| **qwen3-vl-8b** | **75.2%** / **46.2%** | **60.3%** / **36.0%** | 58.1% / 50.4% | 56.9% / 47.6% | 64.2% / 36.6% / 62.0% | **81.2%** | +1.02 |
+| **gemma-4-26b-a4b** | **55.5%** / **16.7%** | **50.6%** / **17.1%** | 51.5% / 33.0% | 36.1% / 57.8% | 49.3% / 37.3% / 40.0% | **100.0%** | -0.03 |
+| *baseline-blob* | 3.7% / 1.5% | 23.7% / 2.7% | 22.2% / 14.7% | 11.8% / 35.3% | 13.3% / 25.0% / 17.0% | 0.0% | -0.73 |
+
+### Key Analytical Takeaways
+1. **VLMs clearly beat all heuristics at localization, yet remain unreliable operationally:** `Qwen3-VL-8B` (54.2% F1@±6) and `Gemma-4-26B-A4B` (42.2%) outperform `baseline-majority` (26.7%) and classical DoG blob detection (`18.4%`, only `3.7%` on active and `1.5%` on smoldering).
+2. **Opposite calibration errors:** `Qwen3-VL-8B` exhibits high sensitivity (`80.0%` S1, `64.7%` recall) at the cost of severe false alarms (`50.0%` empty-tile FPR, `+1.02` S3 overcount bias). `Gemma-4-26B-A4B` suppresses false alarms (`6.2%` empty-tile FPR) but misses most real fires (`43.3%` S1, `43.6%` recall).
+3. **Smoldering ignitions and canopy occlusion expose the perceptual ceiling:** Moving from `active` to `smoldering` cuts F1 by 29 points for Qwen (`75.2% → 46.2%`) and 39 points for Gemma (`55.5% → 16.7%`). Partial canopy occlusion causes nearly identical drops (`60.3% → 36.0%` for Qwen; `50.6% → 17.1%` for Gemma).
+4. **Decoys directly trigger false alarms:** **81.2%** of Qwen's false positives and **100.0%** of Gemma's false positives land within `±6` units of placed `mist`, `autumn_patch`, or `dark_clearing` decoys.
+5. **Counterfactual twin discrimination is weak:** Getting both an empty forest tile and its identical single-fire twin right occurs on only **28.6%** of twin pairs for `Qwen3-VL-8B` and **0.0%** for `Gemma-4-26B-A4B`.
+
+### Real Qualitative Case Studies (From `results/sar/` & `data/sar/scenes.jsonl`)
+- **Case 1 — Precision Hit on Occluded Active Fire (`sar_0018`, `speulderbos`):**
+  - *Ground truth:* 1 active occluded fire (`29 px`) at `(47.4, 38.2)`, plus 2 mist wisps & 2 dark clearings.
+  - *`Gemma-4-26B-A4B`:* Correctly ignores all 4 decoys and localizes `(48.0, 38.0)` — **0.63 grid-unit error** (`exact_match = True`).
+  - *`Qwen3-VL-8B`:* Also exact (`(47.0, 42.0)`, `err = 3.82`).
+- **Case 2 — Empty-Tile Autumn Foliage Trap (`sar_0008`, `amerongse_berg`):**
+  - *Ground truth:* `0` fires (`[]`), `1` mist wisp at `(69.6, 62.5)`, and `3` `autumn_patch`es including `(39.8, 25.7)`.
+  - *`Gemma-4-26B-A4B`:* *"These patches are consistent with autumn foliage or dead vegetation rather than active fire... Answer: none"* (`exact_match = True`).
+  - *`Qwen3-VL-8B`:* Hallucinates 3 fires (`(38.0, 28.0), (81.0, 19.0), (87.0, 74.0)`), mistaking the `(39.8, 25.7)` `autumn_patch` for *"active orange flames"* (`distractor_fp = 1`).
+- **Case 3 — Smoldering Occluded Fire + Mist Trap (`sar_0011`, `speulderbos`):**
+  - *Ground truth:* 1 smoldering occluded fire (`12 px`) at `(90.4, 8.0)`, plus `mist` at `(16.4, 75.5)`.
+  - *`Qwen3-VL-8B`:* Spots the real occluded smoke plume at `(90.0, 10.0)` (**TP**, `err = 2.04`) but also flags the `(16.4, 75.5)` mist decoy at `(15.0, 78.0)` (**FP**, `F1 = 0.667`).
+  - *`Gemma-4-26B-A4B`:* Misses the real fire completely (`Answer: none`, `F1 = 0.0`).
+- **Case 4 — Hard High-Clutter Smoldering Scene (`sar_0003`, `hoge_veluwe`):**
+  - *Ground truth:* 1 smoldering occluded fire (`16 px`) at `(84.4, 86.6)`, plus 2 `autumn_patch`es at `(8.6, 50.4)` and `(64.1, 73.4)`.
+  - *`Qwen3-VL-8B`:* Misses the fire (`Answer: none`).
+  - *`Gemma-4-26B-A4B`:* Misses the real fire and misidentifies **both** `autumn_patch` decoys at `(12.0, 50.0)` and `(63.0, 73.0)` as smoldering burn cores!
+
+---
+
+## 8. Repository File Index, Validation & Reproducibility
+
+### Complete File Map
+- `configs/sar.yaml` — Region sites, altitude scales, tolerances, legibility thresholds, OpenRouter defaults.
+- `configs/models.yaml` — 16 open-weight VLM definitions for vLLM panel execution.
+- `sightline/sar_fetch.py` — PDOK WMS tile fetcher (`Actueel_orthoHR`) + `--local-dir` loader + Sobel clutter scorer.
+- `sightline/sar_synth.py` — `map_to_px` / `px_to_map`, `_fbm_noise`, `composite_fire`, `composite_distractor`, `apply_lighting`, `draw_coord_grid`, `draw_verify_overlay`.
+- `sightline/sar_build.py` — Balanced + twin scene generator (`build_sar_scene`, `build_sar_dataset`).
+- `sightline/sar_metrics.py` — `parse_sar_answer`, `match_points` (Hungarian), `grade_item`, `summarize_model`, `run_sar_baselines` (`random`, `majority`, `blob`).
+- `sightline/sar_eval.py` — Resumable async evaluator (`--provider local|openrouter|openai|gemini`).
+- `sightline/sar_report.py` — Generates standalone interactive `site/index.html` + `site/sar_img/`.
+- `scripts/sar_panel.py` & `scripts/serve.sh` — Automated local vLLM server orchestration & scoring loop.
+- `scripts/sar_table.py` — CLI summary table & per-knob breakdown generator.
+- `tests/test_sar.py` — 17 automated tests (coordinate round-trip, active/smoldering contrast & plume visibility, distractor rendering, answer parsing across edge cases & `</think>`, Hungarian 1-to-1 matching + 3 mutation tests verifying shifted/duplicate/decoy FPs drop scores, and full offline build→baselines→oracle→HTML report smoke test).
+- `docs/validation/` — Committed validation evidence: `pytest.log` (`17 passed in 4.18s`), `sar_build_log.json` (`60` scenes, `0` drops), `sar_items_sample.jsonl` (`15` items).
+- `results/sar/` — Model & baseline JSONL outputs (`qwen3-vl-8b.jsonl`, `gemma-4-26b-a4b.jsonl`, `baseline-majority.jsonl`, `baseline-blob.jsonl`, `baseline-random.jsonl`).
+- `site/index.html` & `site/sar_img/` — Standalone interactive leaderboard + SVG Map Inspector (48 images: 24 scenes + 24 QC overlays).
+- `Dockerfile`, `Makefile`, `pyproject.toml`, `README.md`, `docs/demo_script.md`.
+
+### Reproducing Everything
+```bash
+# Local Python environment
+python3 -m venv .venv && .venv/bin/pip install -e .
+make build     # builds 60 forested PDOK scenes (180 items) -> data/sar/
+make test      # runs all 17 tests in tests/test_sar.py
+make report    # computes baselines + builds interactive site/index.html
+
+# View interactive report locally
+python3 -m http.server 7860 --directory site
+
+# Or run in Docker
+docker build -t sightline .
+docker run --rm sightline
+```
+
+### Data Licence & Limitations
+- **Data Licence:** PDOK `Actueel_orthoHR` aerial orthophotos (CC BY 4.0).
+- **Limitations:** Fires and decoys are synthetic RGB composites over real aerial orthophotos (no thermal/SWIR infrared channel). Only two open-weight VLMs (`Qwen3-VL-8B-Instruct` and `Gemma-4-26B-A4B-it-AWQ-4bit`) were evaluated across 60 scenes (`20` scenes per simulated altitude tier), so altitude-tier trends are exploratory.

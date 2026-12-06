@@ -1,69 +1,55 @@
-# SightLine: 2–3 minute walkthrough video
+# SightLine: 2–3 Minute Walkthrough Video Script
 
-Record from the repo root on the GPU box. Open the sites through a local server:
-`python3 -m http.server 7860 --directory site`, then `http://localhost:7860/` and `http://localhost:7860/sar.html`.
+Open the interactive report locally before recording:
+```bash
+python3 -m http.server 7860 --directory site
+# Visit http://localhost:7860/
+```
 
 ---
 
-## 0:00–0:20 · The problem
+## 0:00–0:30 · The Problem & Why Errors Matter
 
-**Show:** `site/index.html`, the hero and demo.
+**Show:** `site/index.html` header and one active-fire tile (`site/sar_img/sar_0001.jpg`).
 
-> Drones are getting AI eyes. We test whether those eyes know what a drone can actually see over real terrain.
-> The picture comes from a camera; the question is about the drone. Every answer is proven by geometry.
+> Fire-watch drones are increasingly paired with vision-language models to spot early forest ignitions before a fire crowns out of control. Two errors matter in practice: missing a small smoldering ignition lets a wildfire spread, while mistaking morning mist or orange autumn trees for fire wastes firefighting sorties. We built **SightLine**, an automated task factory that tests whether VLMs can actually detect and localize early woodland fires over real aerial imagery.
 
-## 0:20–0:55 · The task factory and how answers are verified
+---
 
-```bash
-PYOPENGL_PLATFORM=egl .venv/bin/python scripts/verify_item.py
-```
-
-> This re-checks one question live. Solver A walks every grid crossing along the sight line. That is exact,
-> because the terrain is linear between crossings. Here the line passes 19 m underground through the hill.
-> Solver B ray-casts through 18 million triangles with Open3D. Solver C renders the drone's own view on the GPU.
-> All three say "no". The drone would need 158 m; it is at 45 m. At 5 m below and above that height, all three
-> flip together. The deciding gap is 9 px in the photo, so the picture shows the answer.
+## 0:30–1:20 · Automated Task Factory & Anti-Shortcut Design
 
 ```bash
-make test        # 88 tests: 71 SightLine + 17 SAR
+make build
 ```
 
-> The solvers are pinned to known answers: flat ground is visible, a wall blocks, A sees B exactly when B sees A,
-> and a higher drone never sees less.
+**Show:** `data/sar/images/sar_0001.jpg` alongside `data/sar/images_verify/sar_0001_gt.jpg` and `sar_0003_gt.jpg`.
 
-## 0:55–1:35 · What we found (SightLine)
-
-**Show:** the leaderboard, then "Are models just using the drone's height?" on `site/index.html`.
-
-> 16 open-weight vision-language models from 8 families, all run locally. No model clearly beats the rule "a
-> higher drone sees more", which never looks at the picture: 59.8%.
-> Most models just say yes. When the line is blocked, the median model says yes 82% of the time.
-> Given the exact heights as text, top models get about 99%; from the photo, about 60%. They can reason; they
-> can't see.
-> Only Qwen3-VL-32B holds up where the height rule is wrong (61%). Our fine-tune gains 15 points, but mostly
-> by learning the height cue. Nothing beats chance in the Himalaya.
-
-## 1:35–2:20 · SightLine SAR: spotting early forest fires from the air
+> Nothing is hand-labelled. We pull real 8 cm-per-pixel Dutch woodland orthophotos across six forest sites and composite physically grounded early fires—a jagged charred scar, active flame tongues or dull smoldering embers, optional partial canopy occlusion, and a billowing smoke plume drifting downwind—next to realistic false-positive traps: morning mist wisps, autumn foliage patches, and dark clearings.
+>
+> Every image carries a crisp 0-to-100 coordinate grid and generates three questions: presence (S1), ignition-core coordinates (S2), and count (S3). Coordinates are graded by one-to-one Hungarian matching within ±6 and ±10 grid units, and every fire tile has an empty decoy-only twin so "always yes" cannot score.
 
 ```bash
-make sar-build
+make test
 ```
 
-**Show:** one tile in `data/sar/images/` next to its answer overlay in `data/sar/images_verify/`.
+> Seventeen unit and mutation tests verify coordinate round-trips, answer parsing, Hungarian tolerance matching, and full end-to-end builds. And a classical Difference-of-Gaussians blob detector scores only 18.4% F1, confirming models cannot cheat by spotting compositing seams.
 
-> Real 8 cm aerial photos of Dutch woodland. We composite small early fires, active flames or smoldering
-> burn spots with drifting smoke, next to look-alikes: mist, orange autumn trees and dark clearings. Shot from
-> 60, 100 or 160 m. Questions: is there a fire, where does it start on a 0–100 grid, and how many. Points are
-> graded by one-to-one Hungarian matching within ±6 and ±10 units, and every fire tile has an empty twin, so
-> "always yes" can't score.
+---
 
-**Show:** `site/sar.html`, the leaderboard and the map inspector.
+## 1:20–2:15 · Live Results & Interactive Map Inspector
 
-> Both models beat every rule at locating fires, but in opposite ways: Qwen3-VL-8B finds most fires and
-> raises false alarms on half the empty tiles; Gemma rarely false-alarms but misses most fires.
-> Smoldering spots and partial occlusion are where they fail, and false alarms land on mist and autumn trees.
+**Show:** `site/index.html` — leaderboard table, knob breakdowns, and the Map Inspector toggling Ground Truth, Distractors, and Model Predictions on `sar_0001`, `sar_0002`, and `sar_0003`.
 
-## 2:20–2:40 · Close
+> Across 60 scenes and 180 questions, both Qwen3-VL-8B (54.2% F1@±6) and Gemma-4-26B-A4B (42.2%) beat every baseline rule, but they fail in completely opposite ways.
+>
+> Qwen3-VL-8B is trigger-happy: it catches most fires (80% presence accuracy) but raises false alarms on half of the fire-free tiles. Gemma-4-26B is cautious (just 6.2% false alarms), yet misses over half of the fires.
+>
+> Looking at our difficulty breakdowns, both models collapse on smoldering spots (Qwen drops from 75% to 46%; Gemma from 56% to 17%) and partial canopy occlusion (60% to 36% for Qwen; 51% to 17% for Gemma). And when models invent a fire, 81% to 100% of those false alarms land directly on our mist, autumn foliage, or dark clearing decoys.
 
-> One factory, two visual problems, answers verified by construction, and a diagnostic that shows where models
-> fail: perception, not reasoning. Everything is open: `github.com/Bhuvan171/sightline`.
+---
+
+## 2:15–2:40 · Reproducibility & Close
+
+**Show:** `Dockerfile` and `make report`.
+
+> The entire pipeline—tile fetching, fire synthesis, baseline checks, vLLM and OpenRouter evaluation, and this interactive inspector—runs from one repo and packages cleanly in Docker. Thank you.

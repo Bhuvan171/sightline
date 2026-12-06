@@ -1,1 +1,1 @@
-"""SightLine: drone line-of-sight benchmark over real terrain."""
+"""SightLine: automated aerial forest-fire detection and localization benchmark."""

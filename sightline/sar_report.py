@@ -1,6 +1,6 @@
-"""Build standalone interactive HTML report (site/sar.html) with leaderboard, knob breakdowns, and SVG map inspector.
+"""Build standalone interactive HTML report (site/index.html) with leaderboard, knob breakdowns, and SVG map inspector.
 
-python -m sightline.sar_report --data data/sar --results results/sar --out site/sar.html
+python -m sightline.sar_report --data data/sar --results results/sar --out site/index.html
 """
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
                 image=f"sar_img/{dst_name}",
                 verify_image=f"sar_img/{ver_name}",
                 knobs=sc["knobs"],
-                fires=[[f["x"], f["y"]] for f in sc.get("fires", sc.get("people", []))],
+                fires=[[f["x"], f["y"]] for f in sc["fires"]],
                 distractors=[[d["x"], d["y"], d["kind"]] for d in sc["distractors"]],
                 preds=preds,
             )
@@ -134,7 +134,7 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>SightLine Fire-SAR — Aerial Forest Fire Detection &amp; Localization Benchmark</title>
+<title>SightLine — Aerial Forest Fire Detection &amp; Localization Benchmark</title>
 <style>
   :root {{ --bg:#0d1117; --card:#161b22; --bd:#30363d; --fg:#e6edf3; --mut:#8b949e; --acc:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }}
   * {{ box-sizing:border-box; }}
@@ -168,7 +168,7 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
 </head>
 <body>
 <div class="wrap">
-  <h1>SightLine Fire-SAR — Aerial Forest Fire Detection &amp; Localization</h1>
+  <h1>SightLine — Aerial Forest Fire Detection &amp; Localization</h1>
   <p class="sub">Top-down real forested aerial tiles (8 cm/px PDOK orthophotos) with realistic early-stage forest fires (charred burn scar, active flames / smoldering embers, partial canopy occlusion, drifting smoke plumes) and wildfire false-positive distractors (morning mist wisps, autumn foliage patches, dark clearings). Evaluated with Hungarian bipartite matching on a 0–100 map coordinate grid.</p>
 
   <div class="stats">
@@ -216,7 +216,7 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
     <div class="inspector">
       <div>
         <div class="map-box">
-          <img id="mapImg" alt="SAR scene">
+          <img id="mapImg" alt="Aerial forest fire scene">
           <svg id="mapSvg" viewBox="0 0 1024 1024"></svg>
         </div>
         <div class="legend">
@@ -317,14 +317,14 @@ render();
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Build interactive HTML report for SightLine SAR.")
+    ap = argparse.ArgumentParser(description="Build interactive HTML report for SightLine.")
     ap.add_argument("--data", default="data/sar")
     ap.add_argument("--results", default="results/sar")
-    ap.add_argument("--out", default="site/sar.html")
+    ap.add_argument("--out", default="site/index.html")
     ap.add_argument("--max-scenes", type=int, default=24)
     args = ap.parse_args()
     out = build_sar_report(Path(args.data), Path(args.results), Path(args.out), max_scenes=args.max_scenes)
-    print(f"Wrote SAR report -> {out}")
+    print(f"Wrote report -> {out}")
 
 
 if __name__ == "__main__":
