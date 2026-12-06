@@ -15,5 +15,4 @@
 - {name: qwen3.5-9b, hf: Qwen/Qwen3.5-9B, family: Qwen, precision: bf16, think: true}
 - {name: qwen3-vl-32b, hf: Qwen/Qwen3-VL-32B-Instruct-FP8, family: Qwen, precision: fp8}
 - {name: qwen3-vl-30b-a3b, hf: Qwen/Qwen3-VL-30B-A3B-Instruct-FP8, family: Qwen, precision: fp8}
-- {name: deepseek-vl2-tiny, hf: deepseek-ai/deepseek-vl2-tiny, family: DeepSeek, precision: bf16, args: "--hf-overrides '{\"architectures\":[\"DeepseekVLV2ForCausalLM\"]}' --chat-template .venv-vllm/lib/python3.12/site-packages/vllm/transformers_utils/chat_templates/template_deepseek_vl2.jinja --max-model-len 4096"}
 - {name: kimi-vl-a3b, hf: moonshotai/Kimi-VL-A3B-Instruct, family: Moonshot, precision: bf16, args: --trust-remote-code}

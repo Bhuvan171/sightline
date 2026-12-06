@@ -24,22 +24,27 @@ False alarms are not counted here; they are in the full leaderboard below (`scri
 | qwen3-vl-8b | 80.0 | 53.1 | 63.3 | 73.1 | 52.2 |
 | gemma-4-26b-a4b | 23.3 | 38.8 | 38.8 | 65.4 | 8.7 |
 | *baseline-random* | 53.3 | 4.1 | 8.2 | 0.0 | 17.4 |
+| kimi-vl-a3b | 46.7 | 0.0 | 8.2 | 7.7 | 8.7 |
 | *baseline-blob* | 33.3 | 0.0 | 2.0 | 0.0 | 4.3 |
 | *baseline-majority* | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
 
-(49 fires on 30 fire tiles; empty tiles and false alarms are not counted)
+**Qwen3-VL-8B flags 80% of fire tiles and locates 63.3% of fires within ±10, well ahead of Gemma-4-26B (23.3% and
+38.8%), Kimi-VL-A3B (46.7% and 8.2%) and the best rule (8.2% located).** Qwen finds 73% of active fires and 52%
+of smoldering ones; Gemma finds active fires (65%) but rarely smoldering ones (9%).
 
-- **Qwen3-VL-8B finds most fires:** it flags 80% of fire tiles and pins 63% of fires within ±10 grid units
-  (73% of active fires, 52% of smoldering ones).
-- **Gemma-4-26B finds active fires but rarely smoldering ones** (65% vs 9%).
+**Kimi-VL-A3B knows when there is a fire but not where.** It has the best presence accuracy (70.0%), the fewest
+false alarms (6.7%) and the best count (mean error 0.73, vs 0.82 for the best rule), but on 19 of its 60
+localization answers it copied the example coordinates from the prompt, `(34, 72), (81, 19)`. Its localization
+score measures prompt-copying rather than vision (Qwen did this once, Gemma never).
 
 **Full leaderboard, false alarms included:**
 
 | Model | S2 F1 @±6 | S2 F1 @±10 | S2 recall @±6 | S1 acc | Empty-tile FPR | S3 MAE | Twin pair both right | Cross-task consistency |
 |---|---|---|---|---|---|---|---|---|
-| *baseline-majority* | **50.0** | **50.0** | **50.0** | 50.0 | **0.0** | **0.82** | 0.0 | **100.0** |
+| *baseline-majority* | 50.0 | 50.0 | 50.0 | 50.0 | 0.0 | 0.82 | 0.0 | 100.0 |
 | gemma-4-26b-a4b | 44.3 | 44.3 | 47.2 | 56.7 | 10.0 | 0.93 | 0.0 | 65.0 |
-| qwen3-vl-8b | 33.0 | 37.9 | 38.1 | **65.0** | 50.0 | 1.17 | **28.6** | 56.7 |
+| kimi-vl-a3b | 38.3 | 41.6 | 38.3 | 70.0 | 6.7 | 0.73 | 0.0 | 65.0 |
+| qwen3-vl-8b | 33.0 | 37.9 | 38.1 | 65.0 | 50.0 | 1.17 | 28.6 | 56.7 |
 | *baseline-blob* | 31.7 | 32.5 | 31.7 | 48.3 | 36.7 | 0.85 | 0.0 | 100.0 |
 | *baseline-random* | 19.7 | 21.6 | 19.7 | 56.7 | 40.0 | 1.15 | 0.0 | 6.7 |
 
