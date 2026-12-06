@@ -1,108 +1,134 @@
-# SightLine — can AI spot early forest fires from the air?
+# SightLine: can AI spot early forest fires from the air?
 
 **Innodata AI Hackathon 2026 · Track 2 (Visual Problem & Model Evaluation)**
 
-SightLine is an automated task factory and visual benchmark for **early-stage aerial forest fire detection and localization**. Real 8 cm/px aerial orthophotos of Dutch woodland (`configs/sar.yaml`) have small, physically grounded fires composited in — **active** flames or **smoldering** burn spots with smoke drifting downwind — alongside look-alike decoys (**mist** wisps, **orange autumn foliage**, and **dark clearings**). Every fire's exact ignition-core coordinate is known by construction before any vision-language model sees the image.
+SightLine is a task factory and benchmark for early forest-fire detection from drone imagery. It composites small
+fires (active flames or smoldering burn spots with smoke) and look-alike decoys onto real 8 cm/px aerial photos of
+Dutch woodland. Every fire's position is known exactly, because the generator placed it. Open-weight vision-language
+models must say whether there is a fire, where it starts, and how many there are.
 
-> Interactive leaderboard, knob breakdowns & map inspector: `site/index.html` (built by `make report`).
+Interactive leaderboard and map inspector: `site/index.html` (`make report`).
 
-## Why it matters
+## Results
 
-Autonomous fire-watch drones and emergency teams rely on vision models to detect early woodland ignitions from overhead imagery before a fire crowns out of control. Two asymmetric failures matter in operations:
-- **Missed ignition (false negative):** failing to spot a smoldering spot or canopy-occluded burn allows a small ignition to grow into a major wildfire.
-- **False alarm (false positive):** mistaking morning mist, autumn tree crowns, or shadowed clearings for smoke/flames wastes firefighting aircraft and ground crews.
+60 scenes (30 with fire, 30 without) and 3 questions per scene, so **180 questions per model**. All models run
+locally with vLLM.
 
-## Results (60 scenes, 180 questions; 30 with fire, 30 without)
+**Can the model find the fires?** On the 30 tiles that really have fire (49 fires in total):
 
-We evaluated open-weight vision-language models locally with vLLM alongside three non-model baselines across 60 balanced forested scenes (30 with fire, 30 fire-free; 180 items across S1 presence, S2 localization, and S3 counting).
-
-**Can the model find the fires?** On the 30 tiles that really have fire (49 fires), the share each model finds.
-False alarms are not counted here; they are in the full leaderboard below (`scripts/sar_detection.py`).
-
-| Model | Fire tiles flagged (S1) | Fires located @±6 | Fires located @±10 | Active @±10 | Smoldering @±10 |
+| Model | Fire tiles flagged | Fires located (±6) | Fires located (±10) | Active fires (±10) | Smoldering fires (±10) |
 |---|---|---|---|---|---|
-| qwen3-vl-8b | 80.0 | 53.1 | 63.3 | 73.1 | 52.2 |
-| gemma-4-26b-a4b | 23.3 | 38.8 | 38.8 | 65.4 | 8.7 |
-| *baseline-random* | 53.3 | 4.1 | 8.2 | 0.0 | 17.4 |
-| kimi-vl-a3b | 46.7 | 0.0 | 8.2 | 7.7 | 8.7 |
-| *baseline-blob* | 33.3 | 0.0 | 2.0 | 0.0 | 4.3 |
-| *baseline-majority* | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| **Qwen3-VL-8B-Instruct** | **80.0%** | **53.1%** | **63.3%** | **73.1%** | **52.2%** |
+| Gemma-4-26B-A4B (4-bit) | 23.3% | 38.8% | 38.8% | 65.4% | 8.7% |
+| Kimi-VL-A3B-Instruct | 46.7% | 0.0% | 8.2% | 7.7% | 8.7% |
+| *Rule: random guess* | 53.3% | 4.1% | 8.2% | 0.0% | 17.4% |
+| *Rule: blob detector* | 33.3% | 0.0% | 2.0% | 0.0% | 4.3% |
+| *Rule: always "no fire"* | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
 
-**Qwen3-VL-8B flags 80% of fire tiles and locates 63.3% of fires within ±10, well ahead of Gemma-4-26B (23.3% and
-38.8%), Kimi-VL-A3B (46.7% and 8.2%) and the best rule (8.2% located).** Qwen finds 73% of active fires and 52%
-of smoldering ones; Gemma finds active fires (65%) but rarely smoldering ones (9%).
+"Located" means the model's point lands within 6 (or 10) units of the fire's origin on the 0–100 grid; each true
+fire can be matched once. False alarms are not counted in this table; they are in the full leaderboard below.
 
-**Kimi-VL-A3B knows when there is a fire but not where.** It has the best presence accuracy (70.0%), the fewest
-false alarms (6.7%) and the best count (mean error 0.73, vs 0.82 for the best rule), but on 19 of its 60
-localization answers it copied the example coordinates from the prompt, `(34, 72), (81, 19)`. Its localization
-score measures prompt-copying rather than vision (Qwen did this once, Gemma never).
+**Qwen3-VL-8B flags 80% of fire tiles and locates 63.3% of fires, well ahead of Gemma-4-26B (23.3% and 38.8%),
+Kimi-VL-A3B (46.7% and 8.2%) and every rule.**
 
-**Full leaderboard, false alarms included:**
+### Why Qwen3-VL-8B does so much better
 
-| Model | S2 F1 @±6 | S2 F1 @±10 | S2 recall @±6 | S1 acc | Empty-tile FPR | S3 MAE | Twin pair both right | Cross-task consistency |
-|---|---|---|---|---|---|---|---|---|
-| *baseline-majority* | 50.0 | 50.0 | 50.0 | 50.0 | 0.0 | 0.82 | 0.0 | 100.0 |
-| gemma-4-26b-a4b | 44.3 | 44.3 | 47.2 | 56.7 | 10.0 | 0.93 | 0.0 | 65.0 |
-| kimi-vl-a3b | 38.3 | 41.6 | 38.3 | 70.0 | 6.7 | 0.73 | 0.0 | 65.0 |
-| qwen3-vl-8b | 33.0 | 37.9 | 38.1 | 65.0 | 50.0 | 1.17 | 28.6 | 56.7 |
-| *baseline-blob* | 31.7 | 32.5 | 31.7 | 48.3 | 36.7 | 0.85 | 0.0 | 100.0 |
-| *baseline-random* | 19.7 | 21.6 | 19.7 | 56.7 | 40.0 | 1.15 | 0.0 | 6.7 |
+- **It sees the image in more detail.** Qwen received about 1,180 tokens per question, almost all of them image,
+  against about 420 for Gemma. The fires are only 10–32 pixels wide in a 1024-pixel image; with roughly a third of
+  the visual detail, Gemma loses most smoldering spots (8.7% found).
+- **It is willing to call a fire.** Qwen said "fire" on 39 of 60 tiles, Gemma on 10 and Kimi on 16. That finds more
+  real fires, at a price: Qwen also raises a false alarm on half of the fire-free tiles.
+- **It reads the coordinate grid.** Qwen-VL models are trained to point at objects with coordinates. In the example
+  below it answers (62, 78) for a fire at (62.4, 77.8). Kimi instead copied the example coordinates from the
+  prompt, `(34, 72), (81, 19)`, on 19 of its 60 location answers, so it rarely lands on a real fire.
 
-Rules are in italics. S2 is graded by one-to-one Hungarian matching (`scipy.optimize.linear_sum_assignment`) of predicted to ground-truth ignition coordinates within `±6` (strict) and `±10` (relaxed) grid units; an empty tile answered `"none"` counts as fully correct, so `"always none"` (`baseline-majority`) scores 50.0%.
+### What the rules are
 
-### Key findings
-1. **Fire and no-fire tiles are balanced 30/30:** No single label wins by default. An earlier unbalanced build had fire on 73% of tiles, which flattered `"yes"`-heavy models; rebalancing to 30/30 exposed the true precision/recall tradeoff.
-2. **Presence accuracy is only modestly above chance:** `65.0%` for `Qwen3-VL-8B` and `56.7%` for `Gemma-4-26B-A4B`, against `50.0%` random/majority.
-3. **Neither VLM beats answering `"none"` every time on S2 localization:** `44.3%` F1@±6 (`Gemma-4-26B-A4B`) and `33.0%` (`Qwen3-VL-8B`), vs. `50.0%` for `baseline-majority` — false alarms and missed ignitions cost more than correct hits earn. Both still outperform the classical DoG anomaly detector (`baseline-blob`, which scores `0.0%` on active and smoldering fires and `31.7%` overall purely from empty tiles).
-4. **They fail in opposite ways:** `Qwen3-VL-8B` is trigger-happy — it raises a false alarm on **50.0%** of fire-free tiles and overcounts (`+1.07` S3 bias). `Gemma-4-26B-A4B` is cautious (**10.0%** false alarms), but misses many real fires (**56.7%** S1).
-5. **Smoldering spots and partial canopy occlusion cause steep drops:**
-   - **Active vs. smoldering (S2 F1 @±6):** `46.2% → 24.3%` for `Qwen3-VL-8B`; `38.7% → 10.0%` for `Gemma-4-26B-A4B`.
-   - **Clear vs. partial canopy occlusion (S2 F1 @±6):** `35.5% → 22.0%` for `Qwen3-VL-8B`; `51.7% → 11.4%` for `Gemma-4-26B-A4B`.
-6. **False alarms land directly on the decoys:** **76.5%** (`Qwen3-VL-8B`) and **100.0%** (`Gemma-4-26B-A4B`) of invented fires fall within tolerance of mist wisps, autumn foliage, or dark clearings.
-7. **Counterfactual twin sensitivity remains weak:** On empty-vs-occupied twin pairs (identical woodland tile and decoys, with 0 vs. 1 fire added), both items are answered right on only **28.6%** of pairs for `Qwen3-VL-8B` and **0.0%** for `Gemma-4-26B-A4B`.
+The rules are simple baselines that never actually look for fire. A model has to beat them to show real skill.
 
-## What is in a task
+- **Random guess:** answers yes or no at random and drops points at random places on the grid.
+- **Blob detector:** classic image processing that marks the most unusual-looking spots. It mostly finds shadows
+  and clearings, not fires.
+- **Always "no fire":** answers "no fire" every time. It finds nothing, but because half the tiles really have no
+  fire it scores 50% on the full leaderboard. That is why false alarms matter there.
 
-Every `1024×1024` top-down image carries a crisp `0–100` coordinate grid (`X: 0→100` left to right, `Y: 0→100` top to bottom) and generates three questions:
+### Full leaderboard (false alarms counted)
 
-| Task | Question | Ground truth & grading |
+| Model | Location score (±6) | Location score (±10) | Presence accuracy | False alarms on fire-free tiles | Count error | Fire / no-fire twin pairs both right |
+|---|---|---|---|---|---|---|
+| *Rule: always "no fire"* | 50.0% | 50.0% | 50.0% | 0.0% | 0.82 | 0.0% |
+| Gemma-4-26B-A4B (4-bit) | 44.3% | 44.3% | 56.7% | 10.0% | 0.93 | 0.0% |
+| Kimi-VL-A3B-Instruct | 38.3% | 41.6% | **70.0%** | **6.7%** | **0.73** | 0.0% |
+| Qwen3-VL-8B-Instruct | 33.0% | 37.9% | 65.0% | 50.0% | 1.17 | **28.6%** |
+| *Rule: blob detector* | 31.7% | 32.5% | 48.3% | 36.7% | 0.85 | 0.0% |
+| *Rule: random guess* | 19.7% | 21.6% | 56.7% | 40.0% | 1.15 | 0.0% |
+
+The location score is an F1 over all 60 tiles: a correct "none" on a fire-free tile counts as fully right. Count
+error is the average difference between the true and the answered number of fires. A twin pair is the same tile
+with and without one fire.
+
+- Once false alarms count, no model beats answering "no fire" on location. Qwen pays for its false alarms; Gemma
+  and Kimi pay for missed fires.
+- Kimi knows best *whether* there is a fire (70.0%, with the fewest false alarms and the best count), but not
+  *where*.
+- Smoldering fires and partial canopy cover are the hardest cases for every model, and invented fires land on
+  the decoys: 77% of Qwen's and 100% of Gemma's false marks fall on mist, autumn foliage or dark clearings.
+
+## Examples
+
+### Found by Qwen only: one active fire, 60 m
+
+<table>
+<tr><th>What the model sees</th><th>Ground truth</th></tr>
+<tr><td><img src="site/sar_img/sar_0001.jpg" width="420"></td><td><img src="site/sar_img/sar_0001_gt.jpg" width="420"></td></tr>
+</table>
+
+True fire at **(62.4, 77.8)**.
+
+| Model | Fire? | Where | How many |
+|---|---|---|---|
+| Qwen3-VL-8B | yes | (62, 78), correct | 1, correct |
+| Gemma-4-26B | no | none, missed | 0 |
+| Kimi-VL-A3B | no | (34, 72), (81, 19): the prompt's example | 0 |
+
+### Missed by everyone: smoldering fire under canopy, 100 m
+
+<table>
+<tr><th>What the model sees</th><th>Ground truth</th></tr>
+<tr><td><img src="site/sar_img/sar_0003.jpg" width="420"></td><td><img src="site/sar_img/sar_0003_gt.jpg" width="420"></td></tr>
+</table>
+
+True fire at **(84.4, 86.6)**. All three models answered "no fire". Gemma's two marks, (10, 50) and (64, 74), land
+on the two orange autumn-foliage decoys.
+
+## How it works
+
+- **Images:** real 8 cm/px PDOK aerial photos from 6 Dutch woodland sites, as a 1024×1024 tile with a 0–100 grid.
+- **Fires:** active flames or smoldering burn spots with drifting smoke, generated in `sightline/sar_synth.py`.
+  Decoys: mist wisps, orange autumn foliage and dark clearings.
+- **Ground truth by construction:** the generator records every fire's origin. A legibility filter rejects fires
+  that are too faint, too small or too close to an edge or to each other, and every scene gets a verification
+  image like the ones above (`data/sar/images_verify/`).
+- **Balanced:** 30 fire and 30 fire-free tiles, so no single answer wins by default. Seven fire tiles also
+  have a fire-free twin of the same terrain.
+- **Difficulty knobs:** drone altitude (60 m: 22–32 px fires; 100 m: 15–22 px; 160 m: 10–15 px), background
+  clutter, fire stage, partial canopy cover, dusk haze, and number of fires (0–3).
+
+| Task | Question | Graded by |
 |---|---|---|
-| **S1 — Presence** | Are any forest fires (active flames or smoldering burn spots with smoke) visible? Ignore mist, autumn foliage, and dark shadows. | `yes` / `no` (exact match, plus empty-tile false-positive rate) |
-| **S2 — Localization** *(core)* | Give the `(x, y)` coordinate of each fire's **ignition core** (where the charred spot / smoke originates, not the downwind smoke tip), or `none`. | `[(x, y), ...]` or `none` (1-to-1 Hungarian matching at `±6` / `±10`) |
-| **S3 — Counting** | How many distinct forest fires are visible? | `0–3` (exact accuracy and MAE) |
-
-### Visual difficulty knobs & pipeline checks
-- **6 forested PDOK sites** (`vijlenerbos`, `hoge_veluwe`, `veluwezoom`, `utrechtse_heuvelrug`, `amerongse_berg`, `speulderbos`) via 8 cm/px `Actueel_orthoHR` (or custom images via `--local-dir`).
-- **6 controlled knobs:** simulated drone altitude (`60m` = `22–32 px`, `100m` = `15–22 px`, `160m` = `10–15 px`), background clutter (`low` / `high` by Sobel gradient), fire stage (`active` / `smoldering`), partial canopy occlusion (`none` / `partial`), atmospheric lighting (`clear` / `dusk_haze`), and fire count (`0–3`).
-- **Physically grounded synthesis (`sightline/sar_synth.py`):** multi-octave domain-warped FBM charred burn scar, asymmetric flame tongues / dull embers, partial foliage occlusion, billowing directional smoke plume + ground shadow, local sensor noise matching, and a strict legibility filter (`min_contrast >= 18.0`, `min_core_px >= 10`, `min_sep_u >= 14.0`, `min_edge_margin_u >= 7.0`).
-- **Human-auditable QC (`data/sar/images_verify/`):** every scene writes a verification image with green `±6` circles, orange decoy boxes, and 4× zoom crops around each ignition core.
+| S1 Presence | Are any forest fires visible? | yes / no |
+| S2 Location | Give the (x, y) origin of each fire, or "none" | one-to-one matching within ±6 / ±10 grid units |
+| S3 Counting | How many distinct fires? | exact count and average error |
 
 ## Reproduce
 
 ```bash
-# 1. Install
 python3 -m venv .venv && .venv/bin/pip install -e .
-
-# 2. Build the 60-scene balanced 30/30 dataset (180 items; caches 18 PDOK woodland tiles)
-make build
-
-# 3. Run unit, parser, Hungarian-matching & mutation tests (17 passed)
-make test
-
-# 4. Run baselines & build interactive report -> site/index.html
-make report
-```
-
-### Evaluate VLMs (vLLM or OpenRouter)
-```bash
-# Option A: Local GPU vLLM panel (uses scripts/serve.sh + configs/models.yaml)
-.venv/bin/python scripts/sar_panel.py --skip-think
-
-# Option B: Any OpenAI-compatible API / OpenRouter
-export OPENROUTER_API_KEY="sk-or-..."
-.venv/bin/python -m sightline.sar_eval --provider openrouter --model openai/gpt-4o \
-    --items data/sar/items.jsonl --out results/sar/gpt-4o.jsonl
-make report
+make build    # 60 balanced scenes, 180 questions (downloads 18 PDOK woodland tiles)
+make test     # 17 tests: parsing, Hungarian matching, generator checks
+.venv/bin/python scripts/sar_panel.py    # score the open models in configs/models.yaml with local vLLM
+make report   # baselines + site/index.html
+.venv/bin/python scripts/sar_detection.py   # the fire-detection table above
 ```
 
 ## Docker
@@ -112,9 +138,12 @@ docker build -t sightline .
 docker run --rm sightline
 ```
 
-Validation logs (`docs/validation/pytest.log`, `docs/validation/sar_build_log.json`, `docs/validation/sar_items_sample.jsonl`) and a walkthrough video script (`docs/demo_script.md`) are included in the repository.
+Validation logs and a sample of generated items are in `docs/validation/`; a walkthrough video script is in
+`docs/demo_script.md`.
 
-## Data licence & limitations
+## Limitations and licence
 
-- **Data licence:** PDOK `Actueel_orthoHR` aerial orthophotos (CC BY 4.0).
-- **Limitations:** Fires and decoys are synthetic RGB composites over real aerial orthophotos (no thermal IR band). Only two open-weight VLMs (`Qwen3-VL-8B` and `Gemma-4-26B-A4B`) were scored across 60 scenes (20 scenes per altitude tier), so altitude-tier trends are exploratory. No human baseline was collected.
+- Fires and decoys are synthetic composites on real photos (RGB only, no thermal band).
+- Three open-weight models on 60 scenes (20 per altitude), so trends by altitude are exploratory. No human
+  baseline was collected.
+- Aerial photos: PDOK `Actueel_orthoHR` (CC BY 4.0).
