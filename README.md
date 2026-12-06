@@ -8,7 +8,11 @@ questions like *"can the drone see the person at target B?"*. The picture is tak
 question is about what the **drone** can see. Every answer is computed exactly with geometry, three independent
 ways, before any model sees the picture.
 
-> Results, charts and examples: `site/index.html` (built by `make report`).
+> Two benchmarks, one task factory. Results, charts and examples:
+> - **SightLine** (drone line of sight over real terrain): `site/index.html` (`make report`)
+> - **SightLine SAR** (find people in top-down aerial photos): `site/sar.html` (`make sar-report`)
+>
+> Open them through a local server: `python3 -m http.server 7860 --directory site`.
 
 ## Why it matters
 
@@ -244,3 +248,43 @@ Run the full GPU panel using the cached vLLM models in `configs/models.yaml`:
 # 3. Refresh baselines, leaderboard, and interactive site/sar.html
 make sar-report
 ```
+
+### SAR results (60 scenes, 180 questions)
+
+| Model | S2 F1 @±6 | S2 F1 @±10 | S2 recall @±6 | S1 acc | Empty-tile FPR | S3 MAE | Twin pair both right | Cross-task consistency |
+|---|---|---|---|---|---|---|---|---|
+| qwen3-vl-8b | 29.4 | 29.4 | 30.0 | 26.7 | 0.0 | 1.53 | 0.0 | 80.0 |
+| gemma-4-26b-a4b | 28.6 | 28.6 | 29.2 | 28.3 | 0.0 | 1.35 | 0.0 | 73.3 |
+| *baseline-majority* | 26.7 | 26.7 | 26.7 | 73.3 | 100.0 | 0.97 | 0.0 | 0.0 |
+| qwen3-vl-8b-ft | 25.0 | 25.0 | 25.0 | 26.7 | 0.0 | 1.45 | 0.0 | 98.1 |
+| *baseline-blob* | 10.8 | 10.8 | 11.4 | 48.3 | 68.8 | 1.70 | 0.0 | 100.0 |
+| *baseline-random* | 10.6 | 10.6 | 10.4 | 53.3 | 37.5 | 1.52 | 0.0 | 8.3 |
+
+Rules are in italics. S2 is scored by one-to-one Hungarian matching of predicted to true points within ±6 / ±10
+grid units; an empty tile answered "none" counts as fully correct.
+
+- **Every model we ran answers "nobody here" on almost every tile.** Qwen3-VL-8B said yes on 0 of the 44 tiles
+  with people, Gemma-4-26B on 1. Their S1 and S2 scores come only from the 16 empty tiles, and the
+  always-majority rule beats them on presence (73.3%).
+- **No model separates a tile from its empty twin** (0% of twin pairs both right). High cross-task consistency
+  only means "nobody" is given to all three questions.
+- **When a model does mark a person, half or more of the marks land on a decoy** (boulder, log or pack):
+  83% for Qwen3-VL-8B, 75% for Gemma-4-26B, 50% for our fine-tune.
+- **Limitation: this SAR version is a hard pilot, not yet a fair detection test.** People are near life-size in
+  muted clothing (22–32 px at 30 m, 9–13 px at 100 m) and can look like the backpack decoy. Unlike SightLine,
+  there is no check yet that each person is visible in the image. The next step is that check, plus larger,
+  brighter people. Because of this, we make no claims about altitude, occlusion or lighting effects.
+- Only the models still on our server were scored (two base models and our SightLine fine-tune).
+
+## Docker
+
+```bash
+docker build -t sightline .
+docker run --rm sightline              # the 14 SAR tests
+docker run --rm sightline pytest -q    # all 85 tests (CPU, OSMesa rendering)
+```
+
+The image could not be built on our GPU server, where our account has no Docker access. Instead we installed the
+Dockerfile's exact packages into a fresh Python 3.11 environment and ran the full suite: 85 passed
+(`docs/validation/pytest_dockerfile_env_py311.log`). Validation evidence (test logs, build logs, a sample of SAR
+items) is in `docs/validation/`. A 2–3 minute walkthrough script is in `docs/demo_script.md`.

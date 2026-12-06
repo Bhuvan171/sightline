@@ -10,6 +10,6 @@ runs/
 *.egg-info/
 
 # results and the built site are committed; local logs and the unused human-baseline file are not
-results/*/human-*.jsonl
+results/**/human-*.jsonl
 /*.log
 site/_*

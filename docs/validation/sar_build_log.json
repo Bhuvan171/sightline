@@ -1,0 +1,32 @@
+{
+  "version": "sar-v1",
+  "seed": 42,
+  "n_tiles": 18,
+  "n_scenes": 60,
+  "n_items": 180,
+  "drops": {},
+  "by_altitude": {
+    "30m": 20,
+    "60m": 20,
+    "100m": 20
+  },
+  "by_clutter": {
+    "low": 30,
+    "high": 30
+  },
+  "by_occlusion": {
+    "none": 46,
+    "partial": 14
+  },
+  "by_lighting": {
+    "clear": 43,
+    "dusk_haze": 17
+  },
+  "by_n_people": {
+    "0": 16,
+    "1": 21,
+    "2": 9,
+    "3": 9,
+    "4": 5
+  }
+}
