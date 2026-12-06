@@ -1,0 +1,43 @@
+# SightLine SAR: top-down search-and-rescue person localization & reasoning config.
+version: sar-v1
+image_size: 1024
+border_px: 40
+
+tolerances:
+  strict: 6.0
+  relaxed: 10.0
+
+legibility:
+  min_person_px: 9
+  min_edge_margin_u: 5.0
+  min_sep_u: 9.0
+  min_contrast: 8.0
+
+altitudes:
+  30m:
+    span_m: 45.0
+    person_px: [22, 32]
+  60m:
+    span_m: 75.0
+    person_px: [14, 20]
+  100m:
+    span_m: 115.0
+    person_px: [9, 13]
+
+pdok:
+  wms_url: https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0
+  layer: Actueel_orthoHR
+  crs: EPSG:28992
+  sites:
+    geul_valley: [192500, 309500]
+    vijlenerbos: [196200, 309200]
+    hoge_veluwe: [185000, 455000]
+    biesbosch: [114500, 418500]
+    drunense_duinen: [136500, 406500]
+    ooijpolder: [193000, 430500]
+
+openrouter_models:
+  - openai/gpt-4o
+  - anthropic/claude-sonnet-4
+  - google/gemini-2.5-pro
+  - google/gemini-2.5-flash

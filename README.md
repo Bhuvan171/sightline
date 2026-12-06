@@ -219,3 +219,28 @@ Copernicus DEM GLO-30 (© DLR/Airbus, free licence) · Sentinel-2 (Copernicus, f
 - The shared leaderboard set is small (266 Netherlands questions), so 95% intervals are about ±6 points.
   Reasoning models were scored on that set only, because they are slow.
 - No human baseline was collected.
+
+## SAR Aerial Localization (SightLine SAR)
+
+A complementary top-down Search & Rescue (SAR) benchmark over real 8 cm/px PDOK rural aerial orthophotos
+(`configs/sar.yaml`). Natural muted top-down people (`standing`, `walking`, `lying`, `waving`) and realistic
+distractors (`boulder`, `log`, `pack`) are composited with directional shadows, sensor blur/noise, partial
+occlusion, and `clear` vs. `dusk_haze` lighting onto a `0–100` map coordinate grid.
+
+- **S1 — Presence / False-Alarm** (`yes` / `no`, including empty-vs-occupied counterfactual twin pairs)
+- **S2 — Map Coordinate Localization** (`(x, y)` list on `0–100` scale or `none`, graded with 1-to-1 Hungarian
+  bipartite matching at `±6` strict and `±10` relaxed Euclidean tolerance)
+- **S3 — Counting** (`0–4` distinct people)
+
+Run the full GPU panel using the cached vLLM models in `configs/models.yaml`:
+
+```bash
+# 1. Build SAR dataset (60 scenes = 180 items across S1/S2/S3)
+.venv/bin/python -m sightline.sar_build --config configs/sar.yaml --out data/sar --n-scenes 60 --seed 42
+
+# 2. Score cached vLLM models (add --skip-think for fast instruct models first)
+.venv/bin/python scripts/sar_panel.py --skip-think
+
+# 3. Refresh baselines, leaderboard, and interactive site/sar.html
+make sar-report
+```
