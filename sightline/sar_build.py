@@ -318,14 +318,16 @@ def build_sar_dataset(
             save_scene(res1)
             idx += 1
 
-    counts_cycle = [0, 1, 2, 3, 1, 2, 0, 1, 3, 2]
+    counts_cycle = [0, 1, 0, 2, 0, 3, 0, 1, 0, 2]   # half the single scenes have no fire (S1 balanced ~50/50)
+    n_fire_scenes = 0
     for s_i in range(n_single):
         tmeta = tiles[(n_twin_pairs + s_i) % len(tiles)]
         base_rgb = np.asarray(Image.open(tmeta["path"]).convert("RGB"))
         n_f = counts_cycle[s_i % len(counts_cycle)]
         occ = "partial" if (n_f > 0 and s_i % 3 == 1) else "none"
-        light = "dusk_haze" if s_i % 4 == 2 else "clear"
-        stage = str(FIRE_STAGES[s_i % len(FIRE_STAGES)]) if n_f > 0 else "none"
+        light = "dusk_haze" if s_i % 5 == 2 else "clear"
+        stage = str(FIRE_STAGES[n_fire_scenes % len(FIRE_STAGES)]) if n_f > 0 else "none"
+        n_fire_scenes += int(n_f > 0)
         n_dis = int(rng.integers(2, 5))
 
         for _ in range(15):

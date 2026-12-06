@@ -15,22 +15,22 @@
     "high": 30
   },
   "by_fire_stage": {
-    "none": 16,
-    "active": 18,
-    "smoldering": 26
+    "none": 30,
+    "active": 16,
+    "smoldering": 14
   },
   "by_occlusion": {
-    "none": 45,
-    "partial": 15
+    "none": 49,
+    "partial": 11
   },
   "by_lighting": {
-    "clear": 43,
-    "dusk_haze": 17
+    "clear": 45,
+    "dusk_haze": 15
   },
   "by_n_fires": {
-    "0": 16,
-    "1": 21,
-    "2": 14,
-    "3": 9
+    "0": 30,
+    "1": 16,
+    "2": 9,
+    "3": 5
   }
 }

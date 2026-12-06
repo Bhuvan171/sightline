@@ -242,26 +242,29 @@ make sar-build                        # 60 scenes = 180 questions (S1/S2/S3)
 .venv/bin/python scripts/sar_panel.py --include-lora   # score every model on disk, then baselines + site/sar.html
 ```
 
-### SAR results (60 scenes, 180 questions)
+### SAR results (60 scenes, 180 questions; 30 with fire, 30 without)
 
 | Model | S2 F1 @±6 | S2 F1 @±10 | S2 recall @±6 | S1 acc | Empty-tile FPR | S3 MAE | Twin pair both right | Cross-task consistency |
 |---|---|---|---|---|---|---|---|---|
-| qwen3-vl-8b | 54.2 | 56.6 | 64.7 | 80.0 | 50.0 | 1.05 | 28.6 | 73.3 |
-| gemma-4-26b-a4b | 42.2 | 42.2 | 43.6 | 43.3 | 6.2 | 0.97 | 0.0 | 58.3 |
-| *baseline-majority* | 26.7 | 26.7 | 26.7 | 73.3 | 100.0 | 0.80 | 0.0 | 0.0 |
-| *baseline-blob* | 18.4 | 18.4 | 18.1 | 38.3 | 37.5 | 1.20 | 0.0 | 100.0 |
-| *baseline-random* | 6.7 | 8.6 | 6.7 | 53.3 | 37.5 | 1.13 | 0.0 | 6.7 |
+| *baseline-majority* | 50.0 | 50.0 | 50.0 | 50.0 | 0.0 | 0.82 | 0.0 | 100.0 |
+| gemma-4-26b-a4b | 44.3 | 44.3 | 47.2 | 56.7 | 10.0 | 0.93 | 0.0 | 65.0 |
+| qwen3-vl-8b | 33.0 | 37.9 | 38.1 | 65.0 | 50.0 | 1.17 | 28.6 | 56.7 |
+| *baseline-blob* | 31.7 | 32.5 | 31.7 | 48.3 | 36.7 | 0.85 | 0.0 | 100.0 |
+| *baseline-random* | 19.7 | 21.6 | 19.7 | 56.7 | 40.0 | 1.15 | 0.0 | 6.7 |
 
-Rules are in italics. An empty tile answered "none" counts as fully correct in S2.
+Rules are in italics. An empty tile answered "none" counts as fully correct in S2, so "always none" scores 50%.
 
-- **Both models beat every rule at locating fires:** S2 F1 at ±6 is 54.2% for Qwen3-VL-8B and 42.2% for
-  Gemma-4-26B, against 26.7% for the best rule (always "none").
-- **They fail in opposite ways.** Qwen3-VL-8B is trigger-happy: it finds most fires (80% on S1) but reports
-  one on half of the fire-free tiles and overcounts by about one. Gemma-4-26B is cautious: 6% false alarms, but
-  it misses most fires (43% on S1).
-- **Smoldering spots are the hard case:** F1 75% (active) vs 46% (smoldering) for Qwen, 56% vs 17% for Gemma.
-  Partial occlusion hurts both (Qwen 60% → 36%, Gemma 51% → 17%).
-- **False alarms are the decoys:** 81% (Qwen) and 100% (Gemma) of invented fires land on mist, autumn foliage or
+- **Fire and no-fire tiles are balanced 30/30**, so no answer wins by default. An earlier build had fire on 73%
+  of tiles, which flattered "yes"-heavy models; we rebalanced it.
+- **Saying whether there is a fire is only modestly above chance:** 65.0% for Qwen3-VL-8B and 56.7% for
+  Gemma-4-26B, against 50%.
+- **At locating fires, neither model beats answering "none" every time** (F1 at ±6: 44.3% Gemma, 33.0% Qwen,
+  50.0% for the rule). Their false alarms and misses cost more than their correct marks earn.
+- **They fail in opposite ways.** Qwen3-VL-8B is trigger-happy: it reports a fire on half of the fire-free tiles
+  and overcounts by about one. Gemma-4-26B is cautious: 10% false alarms, but it misses many fires.
+- **Smoldering spots are the hard case:** F1 46% (active) vs 24% (smoldering) for Qwen, 39% vs 10% for Gemma.
+  Partial occlusion hurts both (Qwen 36% → 22%, Gemma 52% → 11%).
+- **False alarms are the decoys:** 77% (Qwen) and 100% (Gemma) of invented fires land on mist, autumn foliage or
   dark clearings.
 - **Twin pairs** (a fire tile and its fire-free copy, both right): 29% for Qwen, 0% for Gemma.
 - **Limitations:** only the two vision models still on our server were scored (the others were deleted after

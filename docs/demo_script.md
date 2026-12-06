@@ -59,9 +59,9 @@ make sar-build
 
 **Show:** `site/sar.html`, the leaderboard and the map inspector.
 
-> Both models beat every rule at locating fires, but in opposite ways: Qwen3-VL-8B finds most fires and
-> raises false alarms on half the empty tiles; Gemma rarely false-alarms but misses most fires.
-> Smoldering spots and partial occlusion are where they fail, and false alarms land on mist and autumn trees.
+> Fire and no-fire tiles are balanced 30/30. Saying whether there is a fire is only modestly above chance
+> (65% Qwen, 57% Gemma), and at locating fires neither beats answering "none". Qwen raises false alarms on half
+> the empty tiles; Gemma misses most smoldering fires. Invented fires land on mist and autumn trees.
 
 ## 2:20–2:40 · Close
 
