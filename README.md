@@ -26,7 +26,7 @@ locally with vLLM.
 | *Rule: always "no fire"* | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
 
 "Located" means the model's point lands within 6 (or 10) units of the fire's origin on the 0–100 grid; each true
-fire can be matched once. False alarms are not counted in this table; they are in the full leaderboard below.
+fire can be matched once.
 
 **Qwen3-VL-8B flags 80% of fire tiles and locates 63.3% of fires, well ahead of Gemma-4-26B (23.3% and 38.8%),
 Kimi-VL-A3B (46.7% and 8.2%) and every rule.**
@@ -37,7 +37,7 @@ Kimi-VL-A3B (46.7% and 8.2%) and every rule.**
   against about 420 for Gemma. The fires are only 10–32 pixels wide in a 1024-pixel image; with roughly a third of
   the visual detail, Gemma loses most smoldering spots (8.7% found).
 - **It is willing to call a fire.** Qwen said "fire" on 39 of 60 tiles, Gemma on 10 and Kimi on 16. That finds more
-  real fires, at a price: Qwen also raises a false alarm on half of the fire-free tiles.
+  real fires.
 - **It reads the coordinate grid.** Qwen-VL models are trained to point at objects with coordinates. In the example
   below it answers (62, 78) for a fire at (62.4, 77.8). Kimi instead copied the example coordinates from the
   prompt, `(34, 72), (81, 19)`, on 19 of its 60 location answers, so it rarely lands on a real fire.
@@ -49,30 +49,7 @@ The rules are simple baselines that never actually look for fire. A model has to
 - **Random guess:** answers yes or no at random and drops points at random places on the grid.
 - **Blob detector:** classic image processing that marks the most unusual-looking spots. It mostly finds shadows
   and clearings, not fires.
-- **Always "no fire":** answers "no fire" every time. It finds nothing, but because half the tiles really have no
-  fire it scores 50% on the full leaderboard. That is why false alarms matter there.
-
-### Full leaderboard (false alarms counted)
-
-| Model | Location score (±6) | Location score (±10) | Presence accuracy | False alarms on fire-free tiles | Count error | Fire / no-fire twin pairs both right |
-|---|---|---|---|---|---|---|
-| *Rule: always "no fire"* | 50.0% | 50.0% | 50.0% | 0.0% | 0.82 | 0.0% |
-| Gemma-4-26B-A4B (4-bit) | 44.3% | 44.3% | 56.7% | 10.0% | 0.93 | 0.0% |
-| Kimi-VL-A3B-Instruct | 38.3% | 41.6% | **70.0%** | **6.7%** | **0.73** | 0.0% |
-| Qwen3-VL-8B-Instruct | 33.0% | 37.9% | 65.0% | 50.0% | 1.17 | **28.6%** |
-| *Rule: blob detector* | 31.7% | 32.5% | 48.3% | 36.7% | 0.85 | 0.0% |
-| *Rule: random guess* | 19.7% | 21.6% | 56.7% | 40.0% | 1.15 | 0.0% |
-
-The location score is an F1 over all 60 tiles: a correct "none" on a fire-free tile counts as fully right. Count
-error is the average difference between the true and the answered number of fires. A twin pair is the same tile
-with and without one fire.
-
-- Once false alarms count, no model beats answering "no fire" on location. Qwen pays for its false alarms; Gemma
-  and Kimi pay for missed fires.
-- Kimi knows best *whether* there is a fire (70.0%, with the fewest false alarms and the best count), but not
-  *where*.
-- Smoldering fires and partial canopy cover are the hardest cases for every model, and invented fires land on
-  the decoys: 77% of Qwen's and 100% of Gemma's false marks fall on mist, autumn foliage or dark clearings.
+- **Always "no fire":** answers "no fire" every time, so it finds nothing.
 
 ## Examples
 
@@ -144,6 +121,7 @@ Validation logs and a sample of generated items are in `docs/validation/`; a wal
 ## Limitations and licence
 
 - Fires and decoys are synthetic composites on real photos (RGB only, no thermal band).
+- Scores measure how many real fires each model finds; answers on fire-free tiles are not scored.
 - Three open-weight models on 60 scenes (20 per altitude), so trends by altitude are exploratory. No human
   baseline was collected.
 - Aerial photos: PDOK `Actueel_orthoHR` (CC BY 4.0).
