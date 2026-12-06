@@ -1,50 +1,17 @@
-"""Realistic top-down human & distractor compositing plus 0-100 map coordinate grid for SightLine SAR."""
+"""Physically grounded top-down forest fire & distractor compositing plus 0-100 map coordinate grid."""
 from __future__ import annotations
 
 import os
 
 import matplotlib
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
 FONT_PATH = os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "DejaVuSans-Bold.ttf")
 
-# Muted everyday outdoor clothing palettes (never bright neon markers)
-JACKET_COLORS = [
-    (66, 78, 56),    # olive drab
-    (96, 86, 68),    # khaki / field tan
-    (52, 56, 62),    # charcoal
-    (46, 60, 78),    # muted navy
-    (92, 70, 54),    # earth brown
-    (54, 74, 58),    # forest green
-    (74, 82, 92),    # faded denim
-    (112, 108, 100), # stone grey
-    (108, 66, 56),   # muted rust
-    (132, 122, 104), # weathered beige
-]
-PANTS_COLORS = [
-    (44, 48, 54),    # dark charcoal
-    (56, 66, 82),    # denim blue
-    (76, 68, 54),    # olive khaki
-    (64, 54, 46),    # dark brown
-    (86, 84, 78),    # slate grey
-]
-HAIR_COLORS = [
-    (32, 26, 22),    # dark hair
-    (64, 46, 34),    # brown hair
-    (98, 86, 74),    # grey/ash
-    (78, 74, 62),    # muted cap
-    (46, 54, 48),    # olive cap
-]
-SKIN_TONES = [
-    (184, 152, 126),
-    (162, 128, 102),
-    (128, 96, 74),
-]
-
-POSES = ("standing", "walking", "lying", "waving")
-DISTRACTORS = ("boulder", "log", "pack")
+FIRE_STAGES = ("active", "smoldering")
+DISTRACTORS = ("mist", "autumn_patch", "dark_clearing")
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont:
@@ -63,247 +30,235 @@ def px_to_map(px: float, py: float, image_size: int = 1024, border_px: int = 40)
     return ((float(px) - border_px) / span) * 100.0, ((float(py) - border_px) / span) * 100.0
 
 
-def _shade(rgb: tuple[int, int, int], factor: float) -> tuple[int, int, int, int]:
-    return (
-        int(np.clip(rgb[0] * factor, 0, 255)),
-        int(np.clip(rgb[1] * factor, 0, 255)),
-        int(np.clip(rgb[2] * factor, 0, 255)),
-        255,
-    )
-
-
-def render_person_sprite(
-    size_px: int,
-    pose: str,
-    angle_deg: float,
+def _fbm_noise(
+    h: int,
+    w: int,
     rng: np.random.Generator,
-) -> Image.Image:
-    """Render a 4x supersampled top-down person RGBA sprite in muted natural outdoor clothing."""
-    scale = 4
-    # Canvas large enough for rotation & extended limbs
-    dim = max(int(round(size_px * 2.2)), 48)
-    s = dim * scale
-    c = s / 2.0
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-
-    jacket = JACKET_COLORS[int(rng.integers(len(JACKET_COLORS)))]
-    pants = PANTS_COLORS[int(rng.integers(len(PANTS_COLORS)))]
-    hair = HAIR_COLORS[int(rng.integers(len(HAIR_COLORS)))]
-    skin = SKIN_TONES[int(rng.integers(len(SKIN_TONES)))]
-
-    # Reference unit = size_px * scale (represents ~1.7 m body span in lying/walking or ~0.65 m shoulder span)
-    u = float(size_px * scale)
-
-    if pose == "lying":
-        # Full-body top-down person lying/resting on ground (~1.0 u long, ~0.34 u wide)
-        head_r = 0.13 * u
-        torso_w, torso_h = 0.28 * u, 0.36 * u
-        leg_w, leg_l = 0.10 * u, 0.38 * u
-        # Legs
-        d.rounded_rectangle([c - 0.12 * u, c + 0.08 * u, c - 0.12 * u + leg_w, c + 0.08 * u + leg_l],
-                            radius=int(0.04 * u), fill=_shade(pants, 0.92))
-        d.rounded_rectangle([c + 0.02 * u, c + 0.08 * u, c + 0.02 * u + leg_w, c + 0.08 * u + leg_l * 0.96],
-                            radius=int(0.04 * u), fill=_shade(pants, 1.02))
-        # Boots
-        d.ellipse([c - 0.13 * u, c + 0.42 * u, c - 0.01 * u, c + 0.50 * u], fill=(38, 34, 30, 255))
-        d.ellipse([c + 0.01 * u, c + 0.41 * u, c + 0.13 * u, c + 0.49 * u], fill=(38, 34, 30, 255))
-        # Arms slightly out
-        d.rounded_rectangle([c - 0.22 * u, c - 0.22 * u, c - 0.11 * u, c + 0.10 * u],
-                            radius=int(0.04 * u), fill=_shade(jacket, 0.9))
-        d.rounded_rectangle([c + 0.11 * u, c - 0.22 * u, c + 0.22 * u, c + 0.12 * u],
-                            radius=int(0.04 * u), fill=_shade(jacket, 1.05))
-        # Hands
-        d.ellipse([c - 0.21 * u, c + 0.07 * u, c - 0.12 * u, c + 0.15 * u], fill=_shade(skin, 0.95))
-        d.ellipse([c + 0.12 * u, c + 0.09 * u, c + 0.21 * u, c + 0.17 * u], fill=_shade(skin, 0.95))
-        # Torso
-        d.rounded_rectangle([c - torso_w / 2, c - 0.24 * u, c + torso_w / 2, c - 0.24 * u + torso_h],
-                            radius=int(0.08 * u), fill=_shade(jacket, 1.0))
-        # Head
-        d.ellipse([c - head_r, c - 0.44 * u, c + head_r, c - 0.44 * u + 2 * head_r], fill=_shade(skin, 0.95))
-        d.ellipse([c - head_r * 0.92, c - 0.45 * u, c + head_r * 0.92, c - 0.45 * u + 1.6 * head_r],
-                  fill=_shade(hair, 1.0))
-    else:
-        # Standing / walking / waving viewed almost vertically from above (shoulders ~0.75 u wide)
-        sh_w, sh_d = 0.72 * u, 0.34 * u
-        head_r = 0.17 * u
-
-        if pose == "walking":
-            # Stride legs peeking forward/backward
-            d.rounded_rectangle([c - 0.24 * u, c - 0.36 * u, c - 0.05 * u, c - 0.04 * u],
-                                radius=int(0.06 * u), fill=_shade(pants, 0.9))
-            d.rounded_rectangle([c + 0.05 * u, c + 0.04 * u, c + 0.24 * u, c + 0.36 * u],
-                                radius=int(0.06 * u), fill=_shade(pants, 1.05))
-            # Swing arm
-            d.rounded_rectangle([c + 0.26 * u, c - 0.32 * u, c + 0.42 * u, c + 0.02 * u],
-                                radius=int(0.06 * u), fill=_shade(jacket, 0.95))
-            d.ellipse([c + 0.27 * u, c - 0.36 * u, c + 0.40 * u, c - 0.24 * u], fill=_shade(skin, 0.95))
-        elif pose == "waving":
-            # One arm extended sideways/outward as if signalling
-            d.rounded_rectangle([c + 0.24 * u, c - 0.12 * u, c + 0.64 * u, c + 0.08 * u],
-                                radius=int(0.06 * u), fill=_shade(jacket, 1.04))
-            d.ellipse([c + 0.58 * u, c - 0.10 * u, c + 0.70 * u, c + 0.04 * u], fill=_shade(skin, 1.0))
-            d.rounded_rectangle([c - 0.46 * u, c - 0.14 * u, c - 0.22 * u, c + 0.12 * u],
-                                radius=int(0.06 * u), fill=_shade(jacket, 0.90))
-        else:
-            # Standing: subtle foot tips & arms at sides
-            d.ellipse([c - 0.20 * u, c - 0.24 * u, c - 0.04 * u, c - 0.06 * u], fill=_shade(pants, 0.85))
-            d.ellipse([c + 0.04 * u, c - 0.24 * u, c + 0.20 * u, c - 0.06 * u], fill=_shade(pants, 0.92))
-
-        # Shoulders / torso seen from above
-        d.rounded_rectangle([c - sh_w / 2, c - sh_d / 2, c + sh_w / 2, c + sh_d / 2],
-                            radius=int(0.14 * u), fill=_shade(jacket, 1.0))
-        # Subtle shoulder highlight
-        d.rounded_rectangle([c - sh_w * 0.42, c - sh_d * 0.38, c + sh_w * 0.42, c + sh_d * 0.12],
-                            radius=int(0.10 * u), fill=_shade(jacket, 1.12))
-        # Head (slightly forward of shoulder line)
-        d.ellipse([c - head_r, c - head_r - 0.04 * u, c + head_r, c + head_r - 0.04 * u],
-                  fill=_shade(hair, 1.0))
-        # Subtle crown highlight on head
-        d.ellipse([c - head_r * 0.55, c - head_r * 0.65 - 0.04 * u, c + head_r * 0.35, c + head_r * 0.25 - 0.04 * u],
-                  fill=_shade(hair, 1.25))
-
-    # Subtle fabric grain inside alpha mask so sprite isn't flat CGI
-    arr = np.asarray(img, dtype=np.float32)
-    mask = arr[..., 3] > 0
-    grain = rng.normal(0.0, 5.5, size=arr.shape[:2])
-    for ch in range(3):
-        arr[..., ch] = np.where(mask, np.clip(arr[..., ch] + grain, 0, 255), 0)
-    img = Image.fromarray(arr.astype(np.uint8), mode="RGBA")
-    img = img.rotate(angle_deg, resample=Image.Resampling.BICUBIC, expand=False)
-    return img.resize((dim, dim), Image.Resampling.LANCZOS)
+    sigmas: tuple[float, ...] = (2.0, 5.0, 11.0),
+) -> np.ndarray:
+    """Multi-octave 2D fractal noise normalized to [0, 1] using Gaussian-filtered white noise."""
+    acc = np.zeros((h, w), dtype=np.float32)
+    weight = 1.0
+    for sig in sigmas:
+        raw = rng.normal(0.0, 1.0, size=(h, w)).astype(np.float32)
+        acc += weight * ndimage.gaussian_filter(raw, sigma=sig)
+        weight *= 0.65
+    lo, hi = float(acc.min()), float(acc.max())
+    return (acc - lo) / (hi - lo + 1e-6)
 
 
-def render_distractor_sprite(
-    size_px: int,
-    kind: str,
-    angle_deg: float,
-    rng: np.random.Generator,
-) -> Image.Image:
-    """Render a natural non-human distractor (boulder, log, dark field pack) at similar scale."""
-    scale = 4
-    dim = max(int(round(size_px * 2.2)), 48)
-    s = dim * scale
-    c = s / 2.0
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    u = float(size_px * scale)
-
-    if kind == "boulder":
-        base = (int(rng.integers(105, 138)), int(rng.integers(102, 132)), int(rng.integers(94, 122)))
-        n_v = 9
-        angles = np.linspace(0, 2 * np.pi, n_v, endpoint=False) + rng.uniform(-0.15, 0.15, n_v)
-        rx = rng.uniform(0.28, 0.42) * u
-        ry = rng.uniform(0.22, 0.36) * u
-        pts = [(c + np.cos(a) * rx * rng.uniform(0.8, 1.15), c + np.sin(a) * ry * rng.uniform(0.8, 1.15))
-               for a in angles]
-        d.polygon(pts, fill=_shade(base, 0.92))
-        pts_in = [(c + (px - c) * 0.65 - 0.04 * u, c + (py - c) * 0.65 - 0.04 * u) for px, py in pts]
-        d.polygon(pts_in, fill=_shade(base, 1.16))
-    elif kind == "log":
-        base = (int(rng.integers(74, 98)), int(rng.integers(60, 82)), int(rng.integers(44, 62)))
-        lw, lh = 0.85 * u, 0.22 * u
-        d.rounded_rectangle([c - lw / 2, c - lh / 2, c + lw / 2, c + lh / 2],
-                            radius=int(0.08 * u), fill=_shade(base, 0.95))
-        d.rounded_rectangle([c - lw * 0.44, c - lh * 0.35, c + lw * 0.44, c + lh * 0.05],
-                            radius=int(0.05 * u), fill=_shade(base, 1.15))
-    else:  # pack / tarp bundle
-        base = (int(rng.integers(58, 86)), int(rng.integers(66, 92)), int(rng.integers(52, 76)))
-        pw, ph = 0.48 * u, 0.36 * u
-        d.rounded_rectangle([c - pw / 2, c - ph / 2, c + pw / 2, c + ph / 2],
-                            radius=int(0.10 * u), fill=_shade(base, 0.96))
-        d.rounded_rectangle([c - pw * 0.36, c - ph * 0.28, c + pw * 0.36, c + ph * 0.14],
-                            radius=int(0.06 * u), fill=_shade(base, 1.12))
-
-    arr = np.asarray(img, dtype=np.float32)
-    mask = arr[..., 3] > 0
-    grain = rng.normal(0.0, 7.0, size=arr.shape[:2])
-    for ch in range(3):
-        arr[..., ch] = np.where(mask, np.clip(arr[..., ch] + grain, 0, 255), 0)
-    img = Image.fromarray(arr.astype(np.uint8), mode="RGBA")
-    img = img.rotate(angle_deg, resample=Image.Resampling.BICUBIC, expand=False)
-    return img.resize((dim, dim), Image.Resampling.LANCZOS)
-
-
-def composite_sprite(
+def composite_fire(
     canvas: np.ndarray,
-    sprite: Image.Image,
     cx_px: float,
     cy_px: float,
-    sun_az_deg: float,
+    core_px: int,
+    stage: str,
+    wind_deg: float,
     occlude_partial: bool,
     rng: np.random.Generator,
 ) -> float:
-    """Blend sprite onto RGB canvas with directional ground shadow, color adaptation, sensor blur, and optional occlusion.
-    Returns mean local RGB contrast around the placed sprite."""
+    """Composite a multi-layered early forest fire (burn scar + embers/flames + canopy occlusion + drifting smoke plume).
+    Returns local RGB contrast around the ignition core + inner plume."""
     h_img, w_img = canvas.shape[:2]
-    sw, sh = sprite.size
-    x0 = int(round(cx_px - sw / 2))
-    y0 = int(round(cy_px - sh / 2))
-    if x0 < 2 or y0 < 2 or x0 + sw > w_img - 2 or y0 + sh > h_img - 2:
+    rad_plume = int(round(core_px * 5.2))
+    half = max(rad_plume, 48)
+    x0 = int(round(cx_px - half))
+    y0 = int(round(cy_px - half))
+    x1 = x0 + 2 * half
+    y1 = y0 + 2 * half
+    if x0 < 2 or y0 < 2 or x1 > w_img - 2 or y1 > h_img - 2:
         return 0.0
 
-    # 1. Soft directional cast shadow (multiplicative on background so terrain texture shows through)
-    az = np.radians(sun_az_deg)
-    dx = int(round(np.sin(az) * max(3.0, sw * 0.18)))
-    dy = int(round(-np.cos(az) * max(3.0, sh * 0.18)))
-    alpha = np.asarray(sprite, dtype=np.float32)[..., 3] / 255.0
-    shadow_img = Image.fromarray((alpha * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius=1.6))
-    sh_alpha = (np.asarray(shadow_img, dtype=np.float32) / 255.0) * 0.45
+    pw, ph = 2 * half, 2 * half
+    patch = canvas[y0:y1, x0:x1].astype(np.float32)
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    lx = xx - (cx_px - x0)
+    ly = yy - (cy_px - y0)
+    dist = np.hypot(lx, ly)
 
-    sx0 = int(np.clip(x0 + dx, 0, w_img - sw))
-    sy0 = int(np.clip(y0 + dy, 0, h_img - sh))
-    bg_sh = canvas[sy0:sy0 + sh, sx0:sx0 + sw].astype(np.float32)
-    canvas[sy0:sy0 + sh, sx0:sx0 + sw] = np.clip(bg_sh * (1.0 - sh_alpha[..., None]), 0, 255).astype(np.uint8)
+    fbm1 = _fbm_noise(ph, pw, rng, sigmas=(1.6, 4.0, 9.0))
+    fbm2 = _fbm_noise(ph, pw, rng, sigmas=(2.2, 5.5, 12.0))
+    fbm3 = _fbm_noise(ph, pw, rng, sigmas=(3.0, 7.0, 14.0))
 
-    # 2. Match subtle local color temperature & aerial sensor blur/noise
-    patch = canvas[y0:y0 + sh, x0:x0 + sw].astype(np.float32)
-    spr_blur = sprite.filter(ImageFilter.GaussianBlur(radius=0.55))
-    s_arr = np.asarray(spr_blur, dtype=np.float32)
-    a = s_arr[..., 3:4] / 255.0
-    bg_mean = patch.mean(axis=(0, 1), keepdims=True)
-    # 18% atmospheric/lighting tint blend toward local ground tone
-    s_rgb = s_arr[..., :3] * 0.82 + bg_mean * 0.18
-    # Match local noise floor
-    local_noise = float(np.std(patch - ndimage.gaussian_filter(patch, sigma=(1.0, 1.0, 0))))
-    s_rgb += rng.normal(0.0, min(local_noise, 6.0), size=s_rgb.shape)
-    s_rgb = np.clip(s_rgb, 0, 255)
+    # Domain-warped organic coordinates aligned with wind so scars/flames are jagged & asymmetric (never round disks)
+    wind = np.radians(wind_deg)
+    wx, wy = np.sin(wind), -np.cos(wind)
+    along = lx * wx + ly * wy
+    perp = -lx * wy + ly * wx
+    warp_a = (fbm1 - 0.5) * core_px * 0.95
+    warp_p = (fbm3 - 0.5) * core_px * 0.95
+    w_along = (along + warp_a) / 1.25
+    w_perp = (perp + warp_p) / 0.88
+    w_dist = np.hypot(w_along, w_perp)
 
-    blended = patch * (1.0 - a) + s_rgb * a
+    # 1. Charred burn scar (ragged organic dark charcoal/ash patch preserving underlying canopy texture)
+    scar_r = core_px * (0.68 + 0.45 * (fbm1 - 0.5))
+    scar_mask = np.clip((scar_r - w_dist) / max(1.8, core_px * 0.22) + 0.5, 0.0, 1.0)
+    scar_mask = ndimage.gaussian_filter(scar_mask, sigma=0.9)
+    dark_factor = 1.0 - scar_mask * (0.78 if stage == "active" else 0.72)
+    ash_color = np.array([58.0, 54.0, 50.0], dtype=np.float32)
+    out = patch * dark_factor[..., None] + ash_color * (scar_mask * 0.22)[..., None]
 
-    # 3. Optional partial occlusion: overlay soft irregular edge patch from neighboring ground/foliage
+    # 2. Incandescent flame front / ember pockets
+    if stage == "active":
+        # Asymmetric ragged flame arc concentrated on the downwind spreading edge of the burn scar
+        edge_band = np.exp(-0.5 * ((w_dist - core_px * 0.56) / max(1.6, core_px * 0.20)) ** 2)
+        wind_bias = np.clip(0.45 + 0.65 * (along / max(4.0, core_px * 0.7)), 0.15, 1.1)
+        tongue = np.clip((fbm2 - 0.36) / 0.28, 0.0, 1.0)
+        core_sparks = np.clip((core_px * 0.42 - w_dist) / max(1.5, core_px * 0.2), 0.0, 1.0) * np.clip(
+            (fbm1 - 0.52) / 0.26, 0.0, 1.0
+        )
+        flame = np.clip(edge_band * wind_bias * tongue * 1.35 + core_sparks * 0.8, 0.0, 1.0)
+        flame = ndimage.gaussian_filter(flame, sigma=0.6)
+
+        # Warm ambient glow onto immediate surrounding foliage
+        glow = np.exp(-((w_dist / max(4.0, core_px * 1.15)) ** 2)) * 0.32
+        out = out + np.array([150.0, 58.0, 10.0], dtype=np.float32) * glow[..., None]
+
+        # Color ramp from deep flame orange-red (#dc4e12) to bright amber-yellow (#ffcb47)
+        heat = np.clip(flame * 1.2, 0.0, 1.0)
+        flame_rgb = np.zeros_like(out)
+        flame_rgb[..., 0] = 220.0 + 35.0 * heat
+        flame_rgb[..., 1] = 74.0 + 135.0 * (heat ** 1.25)
+        flame_rgb[..., 2] = 16.0 + 58.0 * (heat ** 2.0)
+        out = out * (1.0 - flame[..., None]) + flame_rgb * flame[..., None]
+    else:
+        # Smoldering: subtle dull ember specks inside the charred core, no open bright flame ring
+        ember_zone = np.clip((core_px * 0.55 - w_dist) / max(1.5, core_px * 0.2), 0.0, 1.0)
+        ember = ember_zone * np.clip((fbm2 - 0.54) / 0.24, 0.0, 1.0)
+        ember = ndimage.gaussian_filter(ember, sigma=0.6) * 0.72
+        ember_rgb = np.array([205.0, 76.0, 18.0], dtype=np.float32)
+        out = out * (1.0 - ember[..., None]) + ember_rgb * ember[..., None]
+        glow = np.exp(-((w_dist / max(3.5, core_px * 0.85)) ** 2)) * 0.14
+        out = out + np.array([110.0, 42.0, 10.0], dtype=np.float32) * glow[..., None]
+
+    # 3. Optional partial canopy occlusion over one edge of the burn core (before smoke rises above)
     if occlude_partial:
-        occ_mask = np.zeros((sh, sw), dtype=np.float32)
+        occ = np.zeros((ph, pw), dtype=np.float32)
         side = int(rng.integers(4))
         if side == 0:
-            occ_mask[:, : sw // 2] = 1.0
+            occ[:, : pw // 2] = 1.0
         elif side == 1:
-            occ_mask[:, sw // 2:] = 1.0
+            occ[:, pw // 2 :] = 1.0
         elif side == 2:
-            occ_mask[: sh // 2, :] = 1.0
+            occ[: ph // 2, :] = 1.0
         else:
-            occ_mask[sh // 2:, :] = 1.0
-        occ_mask = ndimage.gaussian_filter(occ_mask, sigma=2.5)
-        # Borrow a nearby darker vegetation/ground sample if available
-        ox = int(np.clip(x0 + rng.choice([-sw, sw]), 0, w_img - sw))
-        oy = int(np.clip(y0 + rng.choice([-sh, sh]), 0, h_img - sh))
-        occ_bg = canvas[oy:oy + sh, ox:ox + sw].astype(np.float32)
-        if occ_bg.mean() > patch.mean():
-            occ_bg = patch * 0.82
-        w_occ = (occ_mask * 0.85)[..., None] * a
-        blended = blended * (1.0 - w_occ) + occ_bg * w_occ
+            occ[ph // 2 :, :] = 1.0
+        occ *= np.clip((fbm1 - 0.25) / 0.45, 0.0, 1.0)
+        occ = ndimage.gaussian_filter(occ, sigma=2.2)
+        core_area = scar_mask > 0.15
+        ox = int(np.clip(x0 + rng.choice([-core_px * 2, core_px * 2]), 0, w_img - pw))
+        oy = int(np.clip(y0 + rng.choice([-core_px * 2, core_px * 2]), 0, h_img - ph))
+        canopy = canvas[oy : oy + ph, ox : ox + pw].astype(np.float32)
+        w_occ = (occ * 0.85 * core_area)[..., None]
+        out = out * (1.0 - w_occ) + canopy * w_occ
 
-    canvas[y0:y0 + sh, x0:x0 + sw] = np.clip(blended, 0, 255).astype(np.uint8)
+    # 4. Directional drifting smoke plume (billowing cone rising over canopy along wind_deg)
+    abs_perp = np.abs(perp + (fbm3 - 0.5) * core_px * 0.65)
+    plume_len = core_px * float(rng.uniform(4.2, 5.8))
+    half_width = core_px * 0.46 + np.maximum(0.0, along) * 0.36
+    in_cone = (along >= -core_px * 0.25) & (along <= plume_len)
+    cross_falloff = np.exp(-0.5 * (abs_perp / np.maximum(2.0, half_width)) ** 2)
+    t_along = np.clip(along / plume_len, 0.0, 1.0)
+    along_falloff = np.where(along < 0, np.exp(-0.5 * (along / max(2.0, core_px * 0.3)) ** 2), (1.0 - t_along) ** 0.78)
+    billow = 0.50 + 0.78 * fbm2
+    peak_alpha = 0.82 if stage == "smoldering" else 0.76
+    smoke_alpha = np.where(in_cone, cross_falloff * along_falloff * billow, 0.0)
+    smoke_alpha = np.clip(ndimage.gaussian_filter(smoke_alpha, sigma=1.6) * peak_alpha, 0.0, 0.86)
 
-    # 4. Measure local contrast of placed sprite core vs surrounding ring
-    core = a[..., 0] > 0.35
-    if not core.any():
+    # Subtle ground shadow cast by smoke plume opposite/offset from wind
+    sh_dx, sh_dy = int(round(max(3.0, core_px * 0.24))), int(round(max(3.0, core_px * 0.24)))
+    sh_mask = np.roll(smoke_alpha, shift=(sh_dy, sh_dx), axis=(0, 1)) * 0.30
+    out = out * (1.0 - sh_mask[..., None])
+
+    # Smoke color: dense warm-charcoal ash-grey near source, lighter grey-white downwind
+    smoke_rgb = np.zeros_like(out)
+    base_mix = np.clip(1.0 - t_along * 1.5, 0.0, 1.0)
+    smoke_rgb[..., 0] = 216.0 - 24.0 * base_mix
+    smoke_rgb[..., 1] = 220.0 - 30.0 * base_mix
+    smoke_rgb[..., 2] = 224.0 - 36.0 * base_mix
+    out = out * (1.0 - smoke_alpha[..., None]) + smoke_rgb * smoke_alpha[..., None]
+
+    # Subtle local sensor noise match
+    local_noise = float(np.std(patch - ndimage.gaussian_filter(patch, sigma=(1.0, 1.0, 0))))
+    active_mask = (scar_mask > 0.1) | (smoke_alpha > 0.08)
+    out += np.where(active_mask[..., None], rng.normal(0.0, min(local_noise, 4.0), size=out.shape), 0.0)
+
+    canvas[y0:y1, x0:x1] = np.clip(out, 0, 255).astype(np.uint8)
+
+    # Measure visual contrast of ignition core + inner smoke vs surrounding undisturbed forest ring
+    core_region = dist <= max(6.0, core_px * 1.1)
+    ring_region = (dist > max(10.0, core_px * 2.2)) & (dist <= max(16.0, core_px * 3.2)) & (smoke_alpha < 0.08)
+    if not core_region.any() or not ring_region.any():
         return 0.0
-    ring = ndimage.binary_dilation(core, iterations=4) & (~ndimage.binary_dilation(core, iterations=1))
-    if not ring.any():
-        return 0.0
-    after = canvas[y0:y0 + sh, x0:x0 + sw].astype(np.float32)
-    return float(np.linalg.norm(after[core].mean(axis=0) - after[ring].mean(axis=0)))
+    after = canvas[y0:y1, x0:x1].astype(np.float32)
+    return float(np.linalg.norm(after[core_region].mean(axis=0) - after[ring_region].mean(axis=0)))
+
+
+def composite_distractor(
+    canvas: np.ndarray,
+    cx_px: float,
+    cy_px: float,
+    size_px: int,
+    kind: str,
+    wind_deg: float,
+    rng: np.random.Generator,
+) -> None:
+    """Composite a wildfire false-positive distractor: morning mist wisp, autumn foliage patch, or dark clearing."""
+    h_img, w_img = canvas.shape[:2]
+    half = max(int(round(size_px * 2.8)), 36)
+    x0 = int(round(cx_px - half))
+    y0 = int(round(cy_px - half))
+    x1 = x0 + 2 * half
+    y1 = y0 + 2 * half
+    if x0 < 2 or y0 < 2 or x1 > w_img - 2 or y1 > h_img - 2:
+        return
+
+    pw, ph = 2 * half, 2 * half
+    patch = canvas[y0:y1, x0:x1].astype(np.float32)
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    lx = xx - (cx_px - x0)
+    ly = yy - (cy_px - y0)
+    fbm = _fbm_noise(ph, pw, rng, sigmas=(2.2, 5.5, 11.0))
+
+    if kind == "mist":
+        # Elongated low fog/cloud wisp: soft, diffuse, NO dark burn core, NO point source
+        ang = np.radians(wind_deg + float(rng.uniform(-25, 25)))
+        rx = lx * np.cos(ang) + ly * np.sin(ang)
+        ry = -lx * np.sin(ang) + ly * np.cos(ang)
+        ell = np.hypot(rx / max(6.0, size_px * 1.9), ry / max(5.0, size_px * 0.95))
+        alpha = np.exp(-0.7 * (ell ** 2)) * np.clip(fbm * 1.1, 0.0, 1.0)
+        alpha = np.clip(ndimage.gaussian_filter(alpha, sigma=2.5) * 0.56, 0.0, 0.62)
+        mist_rgb = np.array([224.0, 230.0, 236.0], dtype=np.float32)
+        out = patch * (1.0 - alpha[..., None]) + mist_rgb * alpha[..., None]
+    elif kind == "autumn_patch":
+        # Jagged, domain-warped rust/ochre autumn tree crown: warm orange tone, NO char, NO smoke
+        fbm_w = _fbm_noise(ph, pw, rng, sigmas=(2.0, 5.0, 10.0))
+        ang = np.radians(float(rng.uniform(0, 360)))
+        rx = (lx * np.cos(ang) + ly * np.sin(ang)) + (fbm - 0.5) * size_px * 1.1
+        ry = (-lx * np.sin(ang) + ly * np.cos(ang)) + (fbm_w - 0.5) * size_px * 1.1
+        dist = np.hypot(rx / 1.2, ry / 0.85)
+        rad = size_px * (0.9 + 0.55 * (fbm - 0.5))
+        m = np.clip((rad - dist) / max(2.2, size_px * 0.30) + 0.5, 0.0, 1.0)
+        m = ndimage.gaussian_filter(m, sigma=1.2) * 0.58
+        rust = np.array(
+            [float(rng.uniform(160, 188)), float(rng.uniform(98, 124)), float(rng.uniform(46, 66))],
+            dtype=np.float32,
+        )
+        lum_mod = np.clip(patch.mean(axis=-1, keepdims=True) / (patch.mean() + 1e-5), 0.60, 1.40)
+        out = patch * (1.0 - m[..., None]) + (rust * lum_mod) * m[..., None]
+    else:  # dark_clearing (jagged shadowed pond / canopy shadow: dark, NO smoke, NO glow)
+        fbm_w = _fbm_noise(ph, pw, rng, sigmas=(2.0, 5.0, 10.0))
+        ang = np.radians(float(rng.uniform(0, 360)))
+        rx = (lx * np.cos(ang) + ly * np.sin(ang)) + (fbm - 0.5) * size_px * 1.15
+        ry = (-lx * np.sin(ang) + ly * np.cos(ang)) + (fbm_w - 0.5) * size_px * 1.15
+        dist = np.hypot(rx / 1.25, ry / 0.85)
+        rad = size_px * (0.85 + 0.55 * (fbm - 0.5))
+        m = np.clip((rad - dist) / max(2.2, size_px * 0.30) + 0.5, 0.0, 1.0)
+        m = ndimage.gaussian_filter(m, sigma=1.3) * 0.52
+        out = patch * (1.0 - m[..., None])
+
+    canvas[y0:y1, x0:x1] = np.clip(out, 0, 255).astype(np.uint8)
 
 
 def apply_lighting(canvas: np.ndarray, mode: str) -> np.ndarray:
@@ -311,7 +266,6 @@ def apply_lighting(canvas: np.ndarray, mode: str) -> np.ndarray:
     if mode == "clear":
         return canvas
     arr = canvas.astype(np.float32)
-    # Cool late-afternoon/dusk shift + mild aerial haze veil
     cool = np.array([0.82, 0.86, 0.96], dtype=np.float32)
     haze_color = np.array([156.0, 166.0, 182.0], dtype=np.float32)
     arr = arr * cool * 0.84 + haze_color * 0.22
@@ -328,7 +282,6 @@ def draw_coord_grid(map_rgb: np.ndarray, image_size: int = 1024, border_px: int 
     font = _font(13)
     cap_font = _font(11)
 
-    # Subtle dual-tone grid lines every 10 map units (10..90)
     for u in range(10, 100, 10):
         px, py = map_to_px(u, u, image_size, border_px)
         d.line([(px, border_px), (px, image_size - border_px)], fill=(0, 0, 0, 55), width=2)
@@ -336,11 +289,9 @@ def draw_coord_grid(map_rgb: np.ndarray, image_size: int = 1024, border_px: int 
         d.line([(border_px, py), (image_size - border_px, py)], fill=(0, 0, 0, 55), width=2)
         d.line([(border_px, py), (image_size - border_px, py)], fill=(255, 255, 255, 72), width=1)
 
-    # Border rectangle
     d.rectangle([border_px, border_px, image_size - border_px, image_size - border_px],
                 outline=(210, 218, 228, 220), width=1)
 
-    # Tick marks & numeric labels (0..100 step 10) on all 4 margins
     for u in range(0, 101, 10):
         px, py = map_to_px(u, u, image_size, border_px)
         txt = str(u)
@@ -362,14 +313,14 @@ def draw_coord_grid(map_rgb: np.ndarray, image_size: int = 1024, border_px: int 
 
 def draw_verify_overlay(
     grid_img: Image.Image,
-    people: list[dict],
+    fires: list[dict],
     distractors: list[dict],
     tol_u: float = 6.0,
     image_size: int = 1024,
     border_px: int = 40,
 ) -> Image.Image:
     """Create a human QC image with green GT circles (radius = strict tol), orange distractor boxes, and zoom insets."""
-    inset_h = 148 if people else 0
+    inset_h = 148 if fires else 0
     canvas = Image.new("RGB", (image_size, image_size + inset_h), (18, 22, 28))
     canvas.paste(grid_img, (0, 0))
     d = ImageDraw.Draw(canvas, "RGBA")
@@ -378,23 +329,23 @@ def draw_verify_overlay(
 
     for dis in distractors:
         px, py = map_to_px(dis["x"], dis["y"], image_size, border_px)
-        r = max(12, dis["size_px"] * 0.8)
+        r = max(16, dis["size_px"] * 1.1)
         d.rectangle([px - r, py - r, px + r, py + r], outline=(255, 145, 40, 220), width=2)
         d.text((px, py - r - 8), dis["kind"], fill=(255, 170, 80, 255), font=_font(11), anchor="mm")
 
-    for idx, p in enumerate(people):
-        px, py = map_to_px(p["x"], p["y"], image_size, border_px)
+    for idx, f in enumerate(fires):
+        px, py = map_to_px(f["x"], f["y"], image_size, border_px)
         d.ellipse([px - tol_px, py - tol_px, px + tol_px, py + tol_px], outline=(60, 235, 120, 230), width=2)
         d.ellipse([px - 3, py - 3, px + 3, py + 3], fill=(60, 235, 120, 255))
-        d.text((px, py - tol_px - 10), f"P{idx + 1} ({p['x']:.0f},{p['y']:.0f})",
+        d.text((px, py - tol_px - 10), f"F{idx + 1} ({f['x']:.0f},{f['y']:.0f})",
                fill=(120, 255, 150, 255), font=font, anchor="mm")
 
-    if people:
+    if fires:
         crop_sz = 112
-        half = 24
+        half = 36
         y_top = image_size + 18
-        for idx, p in enumerate(people[:7]):
-            px, py = map_to_px(p["x"], p["y"], image_size, border_px)
+        for idx, f in enumerate(fires[:7]):
+            px, py = map_to_px(f["x"], f["y"], image_size, border_px)
             x0 = int(np.clip(round(px - half), 0, image_size - 2 * half))
             y0 = int(np.clip(round(py - half), 0, image_size - 2 * half))
             crop = grid_img.crop((x0, y0, x0 + 2 * half, y0 + 2 * half)).resize(
@@ -404,5 +355,5 @@ def draw_verify_overlay(
             canvas.paste(crop, (ix, y_top))
             d.rectangle([ix, y_top, ix + crop_sz, y_top + crop_sz], outline=(60, 235, 120, 220), width=2)
             d.text((ix + crop_sz / 2, y_top - 9),
-                   f"P{idx + 1} {p['pose']} {p['size_px']}px", fill=(220, 235, 245, 255), font=_font(11), anchor="mm")
+                   f"F{idx + 1} {f['stage']} {f['size_px']}px", fill=(220, 235, 245, 255), font=_font(11), anchor="mm")
     return canvas.convert("RGB")

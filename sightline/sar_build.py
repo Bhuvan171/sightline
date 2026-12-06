@@ -1,7 +1,7 @@
-"""Build the SightLine SAR benchmark dataset: fetch/load aerial tiles -> composite realistic people & distractors
--> enforce legibility & balance -> emit S1/S2/S3 items, verification overlays, and build_log.json.
+"""Build the SightLine Fire-SAR benchmark dataset: fetch/load forest aerial tiles -> composite realistic early
+forest fires & wildfire distractors -> enforce legibility & balance -> emit S1/S2/S3 items and QC overlays.
 
-python -m sightline.sar_build --config configs/sar.yaml --out data/sar --n-scenes 24 --seed 42
+python -m sightline.sar_build --config configs/sar.yaml --out data/sar --n-scenes 60 --seed 42
 """
 from __future__ import annotations
 
@@ -17,33 +17,35 @@ from PIL import Image
 from sightline.sar_fetch import prepare_sar_tiles
 from sightline.sar_synth import (
     DISTRACTORS,
-    POSES,
+    FIRE_STAGES,
     apply_lighting,
-    composite_sprite,
+    composite_distractor,
+    composite_fire,
     draw_coord_grid,
     draw_verify_overlay,
-    render_distractor_sprite,
-    render_person_sprite,
 )
 
 PROMPTS = {
     "S1": (
-        "This is a top-down aerial search-and-rescue image with a 0-100 coordinate grid "
+        "This is a top-down aerial drone image of wooded terrain with a 0-100 coordinate grid "
         "(X from 0 left to 100 right; Y from 0 top to 100 bottom). "
-        "Are any people visible anywhere in the terrain? Ignore rocks, logs, backpacks, and shadows. "
+        "Are any forest fires (active flames or smoldering burn spots with smoke) visible anywhere in the terrain? "
+        "Ignore low mist/cloud wisps, orange autumn foliage, and dark shadows. "
         "Finish with a final line 'Answer: yes' or 'Answer: no'."
     ),
     "S2": (
-        "This is a top-down aerial search-and-rescue image with a 0-100 coordinate grid "
+        "This is a top-down aerial drone image of wooded terrain with a 0-100 coordinate grid "
         "(X from 0 left to 100 right; Y from 0 top to 100 bottom). "
-        "Locate every person visible in the terrain (ignore rocks, logs, and backpacks) and give each person's "
-        "center coordinate (x, y) on the 0-100 scale, or none if nobody is present. "
+        "Locate every forest fire (active flame or smoldering burn core with smoke) and give the (x, y) coordinate "
+        "of each fire's ignition core (where the charred spot / smoke originates, not the downwind smoke tip) on the "
+        "0-100 scale, or none if no fire is present. Ignore mist/clouds, autumn foliage, and dark shadows. "
         "Finish with a final line like 'Answer: (34, 72), (81, 19)' or 'Answer: none'."
     ),
     "S3": (
-        "This is a top-down aerial search-and-rescue image with a 0-100 coordinate grid "
+        "This is a top-down aerial drone image of wooded terrain with a 0-100 coordinate grid "
         "(X from 0 left to 100 right; Y from 0 top to 100 bottom). "
-        "How many distinct people are visible in the terrain? Ignore rocks, logs, and backpacks. "
+        "How many distinct forest fires (active or smoldering burn spots with smoke) are visible in the terrain? "
+        "Ignore mist/clouds, autumn foliage, and dark shadows. "
         "Finish with a final line like 'Answer: 2' or 'Answer: 0'."
     ),
 }
@@ -69,8 +71,9 @@ def build_sar_scene(
     tile_meta: dict,
     base_rgb: np.ndarray,
     cfg: dict,
-    n_people: int,
+    n_fires: int,
     n_distractors: int,
+    fire_stage: str,
     occlusion: str,
     lighting: str,
     rng: np.random.Generator,
@@ -79,33 +82,38 @@ def build_sar_scene(
     twin_group: str | None = None,
     twin_role: str | None = None,
 ) -> tuple[dict, Image.Image, Image.Image] | None:
-    """Composite distractors + n_people onto base_rgb, draw grid + verify image, and return (scene_dict, img, verify)."""
+    """Composite wildfire distractors + n_fires onto base_rgb, draw grid + verify image."""
     image_size = int(cfg["image_size"])
     border_px = int(cfg["border_px"])
     map_px = image_size - 2 * border_px
     leg = cfg["legibility"]
     margin_u = float(leg["min_edge_margin_u"])
     sep_u = float(leg["min_sep_u"])
-    min_px = int(leg["min_person_px"])
+    min_px = int(leg["min_core_px"])
     min_contrast = float(leg["min_contrast"])
-    px_lo, px_hi = cfg["altitudes"][tile_meta["altitude_tier"]]["person_px"]
+    px_lo, px_hi = cfg["altitudes"][tile_meta["altitude_tier"]]["core_px"]
 
     if base_rgb.shape[:2] != (map_px, map_px):
         base_rgb = np.asarray(Image.fromarray(base_rgb).resize((map_px, map_px), Image.Resampling.LANCZOS))
     canvas = base_rgb.copy()
-    sun_az = float(rng.uniform(110.0, 250.0))
+    wind_deg = float(rng.uniform(0.0, 360.0))
 
     placed_xy: list[tuple[float, float]] = []
     distractors: list[dict] = []
 
     if fixed_distractors is not None:
         for dis in fixed_distractors:
-            sprite = render_distractor_sprite(
-                dis["size_px"], dis["kind"], dis["angle_deg"], np.random.default_rng(dis["sprite_seed"])
-            )
             cx_px = (dis["x"] / 100.0) * map_px
             cy_px = (dis["y"] / 100.0) * map_px
-            composite_sprite(canvas, sprite, cx_px, cy_px, sun_az_deg=sun_az, occlude_partial=False, rng=rng)
+            composite_distractor(
+                canvas,
+                cx_px,
+                cy_px,
+                dis["size_px"],
+                dis["kind"],
+                wind_deg,
+                np.random.default_rng(dis["sprite_seed"]),
+            )
             placed_xy.append((dis["x"], dis["y"]))
             distractors.append(dict(dis))
     else:
@@ -114,19 +122,16 @@ def build_sar_scene(
             if pt is None:
                 continue
             kind = str(DISTRACTORS[int(rng.integers(len(DISTRACTORS)))])
-            sz = int(rng.integers(max(min_px, px_lo), px_hi + 2))
-            ang = float(rng.uniform(0, 360))
+            sz = int(rng.integers(max(min_px, px_lo), px_hi + 3))
             s_seed = int(rng.integers(0, 2**31 - 1))
-            sprite = render_distractor_sprite(sz, kind, ang, np.random.default_rng(s_seed))
             cx_px = (pt[0] / 100.0) * map_px
             cy_px = (pt[1] / 100.0) * map_px
-            composite_sprite(canvas, sprite, cx_px, cy_px, sun_az_deg=sun_az, occlude_partial=False, rng=rng)
+            composite_distractor(canvas, cx_px, cy_px, sz, kind, wind_deg, np.random.default_rng(s_seed))
             placed_xy.append(pt)
-            distractors.append(dict(x=pt[0], y=pt[1], kind=kind, size_px=sz, angle_deg=round(ang, 1),
-                                    sprite_seed=s_seed))
+            distractors.append(dict(x=pt[0], y=pt[1], kind=kind, size_px=sz, sprite_seed=s_seed))
 
-    people: list[dict] = []
-    for _ in range(n_people):
+    fires: list[dict] = []
+    for _ in range(n_fires):
         placed_ok = False
         for _attempt in range(25):
             pt = _place_candidates(placed_xy, margin_u, sep_u, rng)
@@ -134,31 +139,29 @@ def build_sar_scene(
                 drops["no_space"] += 1
                 return None
             sz = int(rng.integers(max(min_px, px_lo), px_hi + 1))
-            pose = str(POSES[int(rng.integers(len(POSES)))])
-            ang = float(rng.uniform(0, 360))
-            sprite = render_person_sprite(sz, pose, ang, rng)
             cx_px = (pt[0] / 100.0) * map_px
             cy_px = (pt[1] / 100.0) * map_px
             trial = canvas.copy()
-            contrast = composite_sprite(
+            contrast = composite_fire(
                 trial,
-                sprite,
                 cx_px,
                 cy_px,
-                sun_az_deg=sun_az,
+                core_px=sz,
+                stage=fire_stage,
+                wind_deg=wind_deg,
                 occlude_partial=(occlusion == "partial"),
                 rng=rng,
             )
             if contrast >= min_contrast:
                 canvas = trial
                 placed_xy.append(pt)
-                people.append(
+                fires.append(
                     dict(
                         x=pt[0],
                         y=pt[1],
                         size_px=sz,
-                        pose=pose,
-                        angle_deg=round(ang, 1),
+                        stage=fire_stage,
+                        wind_deg=round(wind_deg, 1),
                         contrast=round(contrast, 1),
                         occluded=(occlusion == "partial"),
                     )
@@ -173,7 +176,7 @@ def build_sar_scene(
     grid_img = draw_coord_grid(canvas, image_size=image_size, border_px=border_px)
     verify_img = draw_verify_overlay(
         grid_img,
-        people,
+        fires,
         distractors,
         tol_u=float(cfg["tolerances"]["strict"]),
         image_size=image_size,
@@ -188,16 +191,17 @@ def build_sar_scene(
         verify_image=f"images_verify/{scene_id}_gt.jpg",
         twin_group=twin_group,
         twin_role=twin_role,
-        people=people,
+        fires=fires,
         distractors=distractors,
         knobs=dict(
             altitude_tier=tile_meta["altitude_tier"],
             span_m=tile_meta["span_m"],
             clutter_tier=tile_meta["clutter_tier"],
             clutter_score=tile_meta["clutter_score"],
+            fire_stage=fire_stage if n_fires > 0 else "none",
             occlusion=occlusion,
             lighting=lighting,
-            n_people=n_people,
+            n_fires=n_fires,
             n_distractors=len(distractors),
         ),
     )
@@ -206,8 +210,8 @@ def build_sar_scene(
 
 def _make_scene_items(scene: dict) -> list[dict]:
     sid = scene["scene_id"]
-    pts = [[p["x"], p["y"]] for p in scene["people"]]
-    n_p = len(pts)
+    pts = [[f["x"], f["y"]] for f in scene["fires"]]
+    n_f = len(pts)
     base_meta = dict(
         scene_id=sid,
         image=scene["image"],
@@ -217,22 +221,21 @@ def _make_scene_items(scene: dict) -> list[dict]:
         distractors=[[d["x"], d["y"]] for d in scene["distractors"]],
         knobs=scene["knobs"],
     )
-    items = [
-        dict(id=f"{sid}-S1", qtype="S1", question=PROMPTS["S1"], answer="yes" if n_p > 0 else "no", **base_meta),
+    return [
+        dict(id=f"{sid}-S1", qtype="S1", question=PROMPTS["S1"], answer="yes" if n_f > 0 else "no", **base_meta),
         dict(id=f"{sid}-S2", qtype="S2", question=PROMPTS["S2"], answer=pts, **base_meta),
-        dict(id=f"{sid}-S3", qtype="S3", question=PROMPTS["S3"], answer=n_p, **base_meta),
+        dict(id=f"{sid}-S3", qtype="S3", question=PROMPTS["S3"], answer=n_f, **base_meta),
     ]
-    return items
 
 
 def build_sar_dataset(
     cfg: dict,
     out_dir: Path,
-    n_scenes: int = 24,
+    n_scenes: int = 60,
     local_dir: Path | None = None,
     seed: int = 42,
 ) -> dict:
-    """End-to-end SAR dataset builder: tiles -> balanced + twin scenes -> images + items.jsonl + build_log.json."""
+    """End-to-end Forest Fire dataset builder: tiles -> balanced + twin scenes -> images + items + build_log."""
     out_dir = Path(out_dir)
     img_dir = out_dir / "images"
     ver_dir = out_dir / "images_verify"
@@ -247,7 +250,6 @@ def build_sar_dataset(
     items: list[dict] = []
     drops: Counter = Counter()
 
-    # Reserve ~25% of scenes as counterfactual empty-vs-occupied twin pairs
     n_twin_pairs = max(1, (n_scenes // 8)) if n_scenes >= 4 else 0
     n_single = n_scenes - 2 * n_twin_pairs
 
@@ -259,12 +261,12 @@ def build_sar_dataset(
         items.extend(_make_scene_items(scene))
 
     idx = 0
-    # 1. Counterfactual twin pairs (identical base tile + identical distractors; 0 vs 1 person)
     for pair_i in range(n_twin_pairs):
         tmeta = tiles[pair_i % len(tiles)]
         base_rgb = np.asarray(Image.open(tmeta["path"]).convert("RGB"))
         occ = "partial" if pair_i % 2 == 1 else "none"
         light = "dusk_haze" if (pair_i // 2) % 2 == 1 else "clear"
+        stage = str(FIRE_STAGES[pair_i % len(FIRE_STAGES)])
         n_dis = int(rng.integers(2, 5))
         tg = f"twin_{pair_i:03d}"
 
@@ -275,8 +277,9 @@ def build_sar_dataset(
                 tmeta,
                 base_rgb,
                 cfg,
-                n_people=0,
+                n_fires=0,
                 n_distractors=n_dis,
+                fire_stage="none",
                 occlusion="none",
                 lighting=light,
                 rng=rng,
@@ -298,8 +301,9 @@ def build_sar_dataset(
                 tmeta,
                 base_rgb,
                 cfg,
-                n_people=1,
+                n_fires=1,
                 n_distractors=n_dis,
+                fire_stage=stage,
                 occlusion=occ,
                 lighting=light,
                 rng=rng,
@@ -314,14 +318,14 @@ def build_sar_dataset(
             save_scene(res1)
             idx += 1
 
-    # 2. Balanced standalone scenes across altitude/clutter/occlusion/lighting/count
-    counts_cycle = [0, 1, 2, 3, 4, 1, 2, 0, 3, 1]
+    counts_cycle = [0, 1, 2, 3, 1, 2, 0, 1, 3, 2]
     for s_i in range(n_single):
         tmeta = tiles[(n_twin_pairs + s_i) % len(tiles)]
         base_rgb = np.asarray(Image.open(tmeta["path"]).convert("RGB"))
-        n_p = counts_cycle[s_i % len(counts_cycle)]
-        occ = "partial" if (n_p > 0 and s_i % 3 == 1) else "none"
+        n_f = counts_cycle[s_i % len(counts_cycle)]
+        occ = "partial" if (n_f > 0 and s_i % 3 == 1) else "none"
         light = "dusk_haze" if s_i % 4 == 2 else "clear"
+        stage = str(FIRE_STAGES[s_i % len(FIRE_STAGES)]) if n_f > 0 else "none"
         n_dis = int(rng.integers(2, 5))
 
         for _ in range(15):
@@ -330,8 +334,9 @@ def build_sar_dataset(
                 tmeta,
                 base_rgb,
                 cfg,
-                n_people=n_p,
+                n_fires=n_f,
                 n_distractors=n_dis,
+                fire_stage=stage,
                 occlusion=occ,
                 lighting=light,
                 rng=rng,
@@ -354,19 +359,20 @@ def build_sar_dataset(
         drops=dict(drops),
         by_altitude=dict(Counter(s["knobs"]["altitude_tier"] for s in scenes)),
         by_clutter=dict(Counter(s["knobs"]["clutter_tier"] for s in scenes)),
+        by_fire_stage=dict(Counter(s["knobs"]["fire_stage"] for s in scenes)),
         by_occlusion=dict(Counter(s["knobs"]["occlusion"] for s in scenes)),
         by_lighting=dict(Counter(s["knobs"]["lighting"] for s in scenes)),
-        by_n_people=dict(Counter(str(s["knobs"]["n_people"]) for s in scenes)),
+        by_n_fires=dict(Counter(str(s["knobs"]["n_fires"]) for s in scenes)),
     )
     (out_dir / "build_log.json").write_text(json.dumps(log, indent=2))
     return log
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Build SightLine SAR dataset.")
+    ap = argparse.ArgumentParser(description="Build SightLine Forest-Fire SAR dataset.")
     ap.add_argument("--config", default="configs/sar.yaml")
     ap.add_argument("--out", default="data/sar")
-    ap.add_argument("--n-scenes", type=int, default=24)
+    ap.add_argument("--n-scenes", type=int, default=60)
     ap.add_argument("--local-dir", default=None)
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()

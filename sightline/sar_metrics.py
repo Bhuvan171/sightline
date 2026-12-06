@@ -239,10 +239,13 @@ def summarize_model(items_by_id: dict[str, dict], rows: list[dict], tol_strict: 
 
     # Knob breakdowns on S2 strict F1
     breakdowns: dict[str, dict[str, float | None]] = {}
-    for knob in ("altitude_tier", "clutter_tier", "occlusion", "lighting"):
+    for knob in ("altitude_tier", "clutter_tier", "occlusion", "lighting", "fire_stage"):
         grp: dict[str, list[float]] = defaultdict(list)
         for it, _, g in s2:
-            grp[str(it["knobs"][knob])].append(g["strict"]["f1"])
+            val = str(it["knobs"].get(knob, "none"))
+            if knob == "fire_stage" and val == "none":
+                continue
+            grp[val].append(g["strict"]["f1"])
         breakdowns[knob] = {k: _mean_or_none(v) for k, v in sorted(grp.items())}
 
     return dict(
@@ -267,7 +270,7 @@ def summarize_model(items_by_id: dict[str, dict], rows: list[dict], tol_strict: 
     )
 
 
-def _blob_detect_points(image_path: Path, border_px: int = 40, max_peaks: int = 4) -> list[list[float]]:
+def _blob_detect_points(image_path: Path, border_px: int = 40, max_peaks: int = 3) -> list[list[float]]:
     """Classical CV anomaly/blob baseline using local Difference-of-Gaussians saliency peaks."""
     arr = np.asarray(Image.open(image_path).convert("RGB"), dtype=np.float32)
     h, w = arr.shape[:2]
@@ -330,7 +333,7 @@ def run_sar_baselines(items_path: Path, out_dir: Path, data_dir: Path | None = N
             k = int(rng.integers(0, 4))
             rp = [[round(float(rng.uniform(8, 92)), 1), round(float(rng.uniform(8, 92)), 1)] for _ in range(k)]
         else:
-            rp = int(rng.integers(0, 5))
+            rp = int(rng.integers(0, 4))
 
         # majority
         if q == "S1":

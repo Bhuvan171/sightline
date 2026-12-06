@@ -83,7 +83,7 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
                 image=f"sar_img/{dst_name}",
                 verify_image=f"sar_img/{ver_name}",
                 knobs=sc["knobs"],
-                people=[[p["x"], p["y"]] for p in sc["people"]],
+                fires=[[f["x"], f["y"]] for f in sc.get("fires", sc.get("people", []))],
                 distractors=[[d["x"], d["y"], d["kind"]] for d in sc["distractors"]],
                 preds=preds,
             )
@@ -113,7 +113,8 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
     for knob, label in [
         ("altitude_tier", "Simulated Drone Altitude (Scale)"),
         ("clutter_tier", "Terrain Visual Clutter"),
-        ("occlusion", "Partial Occlusion"),
+        ("fire_stage", "Fire Stage (Active vs. Smoldering)"),
+        ("occlusion", "Partial Canopy Occlusion"),
         ("lighting", "Lighting & Atmospheric Haze"),
     ]:
         rows_k = []
@@ -133,7 +134,7 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>SightLine SAR — Search & Rescue Aerial Localization Benchmark</title>
+<title>SightLine Fire-SAR — Aerial Forest Fire Detection &amp; Localization Benchmark</title>
 <style>
   :root {{ --bg:#0d1117; --card:#161b22; --bd:#30363d; --fg:#e6edf3; --mut:#8b949e; --acc:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }}
   * {{ box-sizing:border-box; }}
@@ -167,11 +168,11 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
 </head>
 <body>
 <div class="wrap">
-  <h1>SightLine SAR — Aerial Search &amp; Rescue Localization</h1>
-  <p class="sub">Top-down real aerial tiles (8 cm/px PDOK rural orthophotos) with realistic muted human figures, soft cast shadows, partial occlusion, and natural distractors (boulders, logs, field packs). Evaluated with Hungarian bipartite matching on a 0–100 map coordinate grid.</p>
+  <h1>SightLine Fire-SAR — Aerial Forest Fire Detection &amp; Localization</h1>
+  <p class="sub">Top-down real forested aerial tiles (8 cm/px PDOK orthophotos) with realistic early-stage forest fires (charred burn scar, active flames / smoldering embers, partial canopy occlusion, drifting smoke plumes) and wildfire false-positive distractors (morning mist wisps, autumn foliage patches, dark clearings). Evaluated with Hungarian bipartite matching on a 0–100 map coordinate grid.</p>
 
   <div class="stats">
-    <div class="stat"><div class="v">{len(scenes)}</div><div class="k">SAR Scenes</div></div>
+    <div class="stat"><div class="v">{len(scenes)}</div><div class="k">Fire-Watch Scenes</div></div>
     <div class="stat"><div class="v">{len(items)}</div><div class="k">Total Items (S1/S2/S3)</div></div>
     <div class="stat"><div class="v">{len(summaries)}</div><div class="k">Evaluated Models &amp; Baselines</div></div>
     <div class="stat"><div class="v">±6 / ±10</div><div class="k">Grid Tolerances (0–100)</div></div>
@@ -208,7 +209,7 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
     <div class="controls">
       <label>Scene: <select id="sceneSel"></select></label>
       <label>Model overlay: <select id="modelSel"></select></label>
-      <label><input type="checkbox" id="showGt" checked> Ground Truth (±6 circle)</label>
+      <label><input type="checkbox" id="showGt" checked> Fire Core GT (±6 circle)</label>
       <label><input type="checkbox" id="showDis" checked> Distractors</label>
       <label><input type="checkbox" id="showPred" checked> Model Predictions</label>
     </div>
@@ -219,8 +220,8 @@ def build_sar_report(data_dir: Path, results_dir: Path, out_html: Path, max_scen
           <svg id="mapSvg" viewBox="0 0 1024 1024"></svg>
         </div>
         <div class="legend">
-          <span class="dot" style="background:var(--ok)"></span>Ground truth (r = 6 map units)
-          &nbsp;&nbsp;<span class="dot" style="background:var(--warn)"></span>Distractor (rock/log/pack)
+          <span class="dot" style="background:var(--ok)"></span>Fire ignition core (r = 6 map units)
+          &nbsp;&nbsp;<span class="dot" style="background:var(--warn)"></span>Distractor (mist / autumn foliage / dark clearing)
           &nbsp;&nbsp;<span class="dot" style="background:#ff4d6d"></span>Model predicted (x, y)
         </div>
       </div>
@@ -246,7 +247,7 @@ const showPred = document.getElementById('showPred');
 DATA.scenes.forEach((s, i) => {{
   const opt = document.createElement('option');
   opt.value = i;
-  opt.textContent = `${{s.scene_id}} · ${{s.site}} · ${{s.knobs.altitude_tier}} · n=${{s.knobs.n_people}}` + (s.twin_role ? ` [${{s.twin_role}}]` : '');
+  opt.textContent = `${{s.scene_id}} · ${{s.site}} · ${{s.knobs.altitude_tier}} · ${{s.knobs.fire_stage}} · n=${{s.knobs.n_fires}}` + (s.twin_role ? ` [${{s.twin_role}}]` : '');
   sceneSel.appendChild(opt);
 }});
 DATA.models.forEach(m => {{
@@ -267,10 +268,11 @@ function render() {{
   const k = sc.knobs;
   document.getElementById('sceneMeta').innerHTML =
     `<span class="pill">Altitude: ${{k.altitude_tier}} (${{k.span_m}}m)</span>` +
+    `<span class="pill">Stage: ${{k.fire_stage}}</span>` +
     `<span class="pill">Clutter: ${{k.clutter_tier}}</span>` +
     `<span class="pill">Occlusion: ${{k.occlusion}}</span>` +
     `<span class="pill">Lighting: ${{k.lighting}}</span>` +
-    `<span class="pill">People: ${{k.n_people}}</span>` +
+    `<span class="pill">Fires: ${{k.n_fires}}</span>` +
     `<span class="pill">Distractors: ${{k.n_distractors}}</span>`;
 
   const svg = document.getElementById('mapSvg');
@@ -283,7 +285,7 @@ function render() {{
     }});
   }}
   if (showGt.checked) {{
-    sc.people.forEach(([x, y], idx) => {{
+    sc.fires.forEach(([x, y], idx) => {{
       const px = toPx(x), py = toPx(y);
       els.push(`<circle cx="${{px}}" cy="${{py}}" r="${{rTol}}" fill="rgba(63,185,80,0.12)" stroke="#3fb950" stroke-width="2.5"/>`);
       els.push(`<circle cx="${{px}}" cy="${{py}}" r="4" fill="#3fb950"/>`);
@@ -300,7 +302,7 @@ function render() {{
   svg.innerHTML = els.join('');
 
   document.getElementById('predSummary').innerHTML =
-    `<b>GT People:</b> ${{JSON.stringify(sc.people)}}<br>` +
+    `<b>GT Fires:</b> ${{JSON.stringify(sc.fires)}}<br>` +
     `<b>${{m}}</b> → S1: <code>${{p.s1 ?? '—'}}</code> · S2: <code>${{JSON.stringify(p.s2 ?? '—')}}</code> (F1@6=${{p.s2_f1 ?? '—'}}) · S3: <code>${{p.s3 ?? '—'}}</code>`;
   document.getElementById('predRaw').textContent = p.s2_raw || '(No reasoning trace for baseline / model not evaluated yet)';
 }}

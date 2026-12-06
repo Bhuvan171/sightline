@@ -24,8 +24,9 @@ PROVIDERS = {
 }
 
 SYSTEM = (
-    "You are evaluating a top-down aerial search-and-rescue image. Reason concisely in at most 4 short sentences, "
-    "then end your response with the final answer line in the exact requested format."
+    "You are evaluating a top-down aerial drone image for early-stage forest fire detection. "
+    "Reason concisely in at most 4 short sentences, then end your response with the final answer line in the exact "
+    "requested format."
 )
 
 
