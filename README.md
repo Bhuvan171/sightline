@@ -10,7 +10,7 @@ ways, before any model sees the picture.
 
 > Two benchmarks, one task factory. Results, charts and examples:
 > - **SightLine** (drone line of sight over real terrain): `site/index.html` (`make report`)
-> - **SightLine SAR** (find people in top-down aerial photos): `site/sar.html` (`make sar-report`)
+> - **SightLine SAR** (find early forest fires in top-down aerial photos): `site/sar.html` (`make sar-report`)
 >
 > Open them through a local server: `python3 -m http.server 7860 --directory site`.
 
@@ -224,67 +224,59 @@ Copernicus DEM GLO-30 (© DLR/Airbus, free licence) · Sentinel-2 (Copernicus, f
   Reasoning models were scored on that set only, because they are slow.
 - No human baseline was collected.
 
-## SAR Aerial Localization (SightLine SAR)
+## SightLine SAR: early forest-fire detection from the air
 
-A complementary top-down Search & Rescue (SAR) benchmark over real 8 cm/px PDOK rural aerial orthophotos
-(`configs/sar.yaml`). Natural muted top-down people (`standing`, `walking`, `lying`, `waving`) and realistic
-distractors (`boulder`, `log`, `pack`) are composited with directional shadows, sensor blur/noise, partial
-occlusion, and `clear` vs. `dusk_haze` lighting onto a `0–100` map coordinate grid.
+A second, complementary benchmark from the same factory. Real 8 cm/px PDOK aerial photos of Dutch woodland
+(`configs/sar.yaml`) get small synthetic fires composited in: **active** flames or **smoldering** burn spots, with
+smoke drifting downwind. Each fire sits next to look-alike decoys: **mist** wisps, **orange autumn foliage** and
+**dark clearings**. Scenes are taken at 60, 100 or 160 m, with or without partial occlusion and dusk haze, on a
+0–100 map grid. Every fire's position is known exactly, because the generator placed it.
 
-- **S1 — Presence / False-Alarm** (`yes` / `no`, including empty-vs-occupied counterfactual twin pairs)
-- **S2 — Map Coordinate Localization** (`(x, y)` list on `0–100` scale or `none`, graded with 1-to-1 Hungarian
-  bipartite matching at `±6` strict and `±10` relaxed Euclidean tolerance)
-- **S3 — Counting** (`0–4` distinct people)
-
-Run the full GPU panel using the cached vLLM models in `configs/models.yaml`:
+- **S1, presence:** are any fires visible? (yes / no; every tile with fire has an empty twin)
+- **S2, localization:** list each fire's origin as (x, y) on the 0–100 grid, or `none`. Graded by one-to-one
+  Hungarian matching within ±6 (strict) and ±10 (relaxed) grid units
+- **S3, counting:** how many distinct fires (0–3)
 
 ```bash
-# 1. Build SAR dataset (60 scenes = 180 items across S1/S2/S3)
-.venv/bin/python -m sightline.sar_build --config configs/sar.yaml --out data/sar --n-scenes 60 --seed 42
-
-# 2. Score cached vLLM models (add --skip-think for fast instruct models first)
-.venv/bin/python scripts/sar_panel.py --skip-think
-
-# 3. Refresh baselines, leaderboard, and interactive site/sar.html
-make sar-report
+make sar-build                        # 60 scenes = 180 questions (S1/S2/S3)
+.venv/bin/python scripts/sar_panel.py --include-lora   # score every model on disk, then baselines + site/sar.html
 ```
 
 ### SAR results (60 scenes, 180 questions)
 
 | Model | S2 F1 @±6 | S2 F1 @±10 | S2 recall @±6 | S1 acc | Empty-tile FPR | S3 MAE | Twin pair both right | Cross-task consistency |
 |---|---|---|---|---|---|---|---|---|
-| qwen3-vl-8b | 29.4 | 29.4 | 30.0 | 26.7 | 0.0 | 1.53 | 0.0 | 80.0 |
-| gemma-4-26b-a4b | 28.6 | 28.6 | 29.2 | 28.3 | 0.0 | 1.35 | 0.0 | 73.3 |
-| *baseline-majority* | 26.7 | 26.7 | 26.7 | 73.3 | 100.0 | 0.97 | 0.0 | 0.0 |
-| qwen3-vl-8b-ft | 25.0 | 25.0 | 25.0 | 26.7 | 0.0 | 1.45 | 0.0 | 98.1 |
-| *baseline-blob* | 10.8 | 10.8 | 11.4 | 48.3 | 68.8 | 1.70 | 0.0 | 100.0 |
-| *baseline-random* | 10.6 | 10.6 | 10.4 | 53.3 | 37.5 | 1.52 | 0.0 | 8.3 |
+| qwen3-vl-8b | 54.2 | 56.6 | 64.7 | 80.0 | 50.0 | 1.05 | 28.6 | 73.3 |
+| gemma-4-26b-a4b | 42.2 | 42.2 | 43.6 | 43.3 | 6.2 | 0.97 | 0.0 | 58.3 |
+| *baseline-majority* | 26.7 | 26.7 | 26.7 | 73.3 | 100.0 | 0.80 | 0.0 | 0.0 |
+| *baseline-blob* | 18.4 | 18.4 | 18.1 | 38.3 | 37.5 | 1.20 | 0.0 | 100.0 |
+| *baseline-random* | 6.7 | 8.6 | 6.7 | 53.3 | 37.5 | 1.13 | 0.0 | 6.7 |
 
-Rules are in italics. S2 is scored by one-to-one Hungarian matching of predicted to true points within ±6 / ±10
-grid units; an empty tile answered "none" counts as fully correct.
+Rules are in italics. An empty tile answered "none" counts as fully correct in S2.
 
-- **Every model we ran answers "nobody here" on almost every tile.** Qwen3-VL-8B said yes on 0 of the 44 tiles
-  with people, Gemma-4-26B on 1. Their S1 and S2 scores come only from the 16 empty tiles, and the
-  always-majority rule beats them on presence (73.3%).
-- **No model separates a tile from its empty twin** (0% of twin pairs both right). High cross-task consistency
-  only means "nobody" is given to all three questions.
-- **When a model does mark a person, half or more of the marks land on a decoy** (boulder, log or pack):
-  83% for Qwen3-VL-8B, 75% for Gemma-4-26B, 50% for our fine-tune.
-- **Limitation: this SAR version is a hard pilot, not yet a fair detection test.** People are near life-size in
-  muted clothing (22–32 px at 30 m, 9–13 px at 100 m) and can look like the backpack decoy. Unlike SightLine,
-  there is no check yet that each person is visible in the image. The next step is that check, plus larger,
-  brighter people. Because of this, we make no claims about altitude, occlusion or lighting effects.
-- Only the models still on our server were scored (two base models and our SightLine fine-tune).
+- **Both models beat every rule at locating fires:** S2 F1 at ±6 is 54.2% for Qwen3-VL-8B and 42.2% for
+  Gemma-4-26B, against 26.7% for the best rule (always "none").
+- **They fail in opposite ways.** Qwen3-VL-8B is trigger-happy: it finds most fires (80% on S1) but reports
+  one on half of the fire-free tiles and overcounts by about one. Gemma-4-26B is cautious: 6% false alarms, but
+  it misses most fires (43% on S1).
+- **Smoldering spots are the hard case:** F1 75% (active) vs 46% (smoldering) for Qwen, 56% vs 17% for Gemma.
+  Partial occlusion hurts both (Qwen 60% → 36%, Gemma 51% → 17%).
+- **False alarms are the decoys:** 81% (Qwen) and 100% (Gemma) of invented fires land on mist, autumn foliage or
+  dark clearings.
+- **Twin pairs** (a fire tile and its fire-free copy, both right): 29% for Qwen, 0% for Gemma.
+- **Limitations:** only the two vision models still on our server were scored (the others were deleted after
+  SightLine scoring). There are 20 scenes per altitude, so we make no altitude claims. Fires are synthetic
+  composites on real photos.
 
 ## Docker
 
 ```bash
 docker build -t sightline .
-docker run --rm sightline              # the 14 SAR tests
-docker run --rm sightline pytest -q    # all 85 tests (CPU, OSMesa rendering)
+docker run --rm sightline              # the SAR tests
+docker run --rm sightline pytest -q    # all 88 tests (CPU, OSMesa rendering)
 ```
 
 The image could not be built on our GPU server, where our account has no Docker access. Instead we installed the
-Dockerfile's exact packages into a fresh Python 3.11 environment and ran the full suite: 85 passed
+Dockerfile's exact packages into a fresh Python 3.11 environment and ran the full suite: 88 passed
 (`docs/validation/pytest_dockerfile_env_py311.log`). Validation evidence (test logs, build logs, a sample of SAR
 items) is in `docs/validation/`. A 2–3 minute walkthrough script is in `docs/demo_script.md`.

@@ -25,7 +25,7 @@ PYOPENGL_PLATFORM=egl .venv/bin/python scripts/verify_item.py
 > flip together. The deciding gap is 9 px in the photo, so the picture shows the answer.
 
 ```bash
-make test        # 85 tests: 71 SightLine + 14 SAR
+make test        # 88 tests: 71 SightLine + 17 SAR
 ```
 
 > The solvers are pinned to known answers: flat ground is visible, a wall blocks, A sees B exactly when B sees A,
@@ -43,24 +43,25 @@ make test        # 85 tests: 71 SightLine + 14 SAR
 > Only Qwen3-VL-32B holds up where the height rule is wrong (61%). Our fine-tune gains 15 points, but mostly
 > by learning the height cue. Nothing beats chance in the Himalaya.
 
-## 1:35–2:20 · SightLine SAR: finding people from above
+## 1:35–2:20 · SightLine SAR: spotting early forest fires from the air
 
 ```bash
-.venv/bin/python -m sightline.sar_build --config configs/sar.yaml --out data/sar --n-scenes 60 --seed 42
+make sar-build
 ```
 
-**Show:** one tile in `data/sar/images/` next to its zoomed ground-truth crop in `data/sar/images_verify/`.
+**Show:** one tile in `data/sar/images/` next to its answer overlay in `data/sar/images_verify/`.
 
-> Real 8 cm aerial photos. People lying, standing or waving are composited with shadows, blur and haze, next to
-> look-alike boulders, logs and packs. Each scene is shot at 30, 60 or 100 m. The questions: is anyone there,
-> where are they on a 0–100 grid, and how many. Points are graded by one-to-one Hungarian matching within ±6 and
-> ±10 grid units. Every occupied tile has an empty twin, so a model can't score by always saying yes.
+> Real 8 cm aerial photos of Dutch woodland. We composite small early fires, active flames or smoldering
+> burn spots with drifting smoke, next to look-alikes: mist, orange autumn trees and dark clearings. Shot from
+> 60, 100 or 160 m. Questions: is there a fire, where does it start on a 0–100 grid, and how many. Points are
+> graded by one-to-one Hungarian matching within ±6 and ±10 units, and every fire tile has an empty twin, so
+> "always yes" can't score.
 
 **Show:** `site/sar.html`, the leaderboard and the map inspector.
 
-> Result: every model we ran says "nobody here" on almost every tile. Qwen3-VL-8B found no one on any of
-> the 44 occupied tiles, and when models do mark a person, most marks land on a decoy. This version is a hard
-> pilot: the next step is a visibility check per person, as SightLine already has.
+> Both models beat every rule at locating fires, but in opposite ways: Qwen3-VL-8B finds most fires and
+> raises false alarms on half the empty tiles; Gemma rarely false-alarms but misses most fires.
+> Smoldering spots and partial occlusion are where they fail, and false alarms land on mist and autumn trees.
 
 ## 2:20–2:40 · Close
 
