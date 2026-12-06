@@ -12,28 +12,30 @@ Autonomous fire-watch drones and emergency teams rely on vision models to detect
 - **Missed ignition (false negative):** failing to spot a smoldering spot or canopy-occluded burn allows a small ignition to grow into a major wildfire.
 - **False alarm (false positive):** mistaking morning mist, autumn tree crowns, or shadowed clearings for smoke/flames wastes firefighting aircraft and ground crews.
 
-## Results (60 scenes, 180 questions)
+## Results (60 scenes, 180 questions; 30 with fire, 30 without)
 
-We evaluated open-weight vision-language models locally with vLLM alongside three non-model baselines across 60 forested scenes (180 items across S1 presence, S2 localization, and S3 counting).
+We evaluated open-weight vision-language models locally with vLLM alongside three non-model baselines across 60 balanced forested scenes (30 with fire, 30 fire-free; 180 items across S1 presence, S2 localization, and S3 counting).
 
 | Model | S2 F1 @±6 | S2 F1 @±10 | S2 recall @±6 | S1 acc | Empty-tile FPR | S3 MAE | Twin pair both right | Cross-task consistency |
 |---|---|---|---|---|---|---|---|---|
-| qwen3-vl-8b | **54.2** | **56.6** | **64.7** | **80.0** | 50.0 | 1.05 | **28.6** | 73.3 |
-| gemma-4-26b-a4b | 42.2 | 42.2 | 43.6 | 43.3 | **6.2** | 0.97 | 0.0 | 58.3 |
-| *baseline-majority* | 26.7 | 26.7 | 26.7 | 73.3 | 100.0 | **0.80** | 0.0 | 0.0 |
-| *baseline-blob* | 18.4 | 18.4 | 18.1 | 38.3 | 37.5 | 1.20 | 0.0 | 100.0 |
-| *baseline-random* | 6.7 | 8.6 | 6.7 | 53.3 | 37.5 | 1.13 | 0.0 | 6.7 |
+| *baseline-majority* | **50.0** | **50.0** | **50.0** | 50.0 | **0.0** | **0.82** | 0.0 | **100.0** |
+| gemma-4-26b-a4b | 44.3 | 44.3 | 47.2 | 56.7 | 10.0 | 0.93 | 0.0 | 65.0 |
+| qwen3-vl-8b | 33.0 | 37.9 | 38.1 | **65.0** | 50.0 | 1.17 | **28.6** | 56.7 |
+| *baseline-blob* | 31.7 | 32.5 | 31.7 | 48.3 | 36.7 | 0.85 | 0.0 | 100.0 |
+| *baseline-random* | 19.7 | 21.6 | 19.7 | 56.7 | 40.0 | 1.15 | 0.0 | 6.7 |
 
-Rules are in italics. S2 is graded by one-to-one Hungarian matching (`scipy.optimize.linear_sum_assignment`) of predicted to ground-truth ignition coordinates within `±6` (strict) and `±10` (relaxed) grid units; an empty tile answered `"none"` scores 1.0.
+Rules are in italics. S2 is graded by one-to-one Hungarian matching (`scipy.optimize.linear_sum_assignment`) of predicted to ground-truth ignition coordinates within `±6` (strict) and `±10` (relaxed) grid units; an empty tile answered `"none"` counts as fully correct, so `"always none"` (`baseline-majority`) scores 50.0%.
 
 ### Key findings
-1. **Both VLMs beat every rule at locating fires:** S2 F1 at `±6` is **54.2%** for `Qwen3-VL-8B` and **42.2%** for `Gemma-4-26B-A4B`, against **26.7%** for the strongest rule (`baseline-majority`) and **18.4%** for a classical Difference-of-Gaussians anomaly detector (`baseline-blob`, confirming no easy compositing-artifact shortcut).
-2. **Models fail in opposite ways:** `Qwen3-VL-8B` is trigger-happy — it detects most fires (**80.0%** on S1) but raises a false alarm on **50.0%** of fire-free tiles and overcounts by ~1. `Gemma-4-26B-A4B` is cautious (**6.2%** false-alarm rate), but misses most fires (**43.3%** on S1).
-3. **Smoldering spots and partial canopy occlusion are the main failure modes:**
-   - **Active vs. smoldering (S2 F1 @±6):** `75% → 46%` for `Qwen3-VL-8B`; `56% → 17%` for `Gemma-4-26B-A4B`.
-   - **Clear vs. partial canopy occlusion (S2 F1 @±6):** `60% → 36%` for `Qwen3-VL-8B`; `51% → 17%` for `Gemma-4-26B-A4B`.
-4. **False alarms land directly on the decoys:** **81%** (`Qwen3-VL-8B`) and **100%** (`Gemma-4-26B-A4B`) of hallucinated fires fall within tolerance of mist wisps, autumn foliage, or dark clearings.
-5. **Counterfactual twin sensitivity remains weak:** On empty-vs-occupied twin pairs (identical woodland tile and decoys, with 0 vs. 1 fire added), both items are answered right on only **28.6%** of pairs for `Qwen3-VL-8B` and **0.0%** for `Gemma-4-26B-A4B`.
+1. **Fire and no-fire tiles are balanced 30/30:** No single label wins by default. An earlier unbalanced build had fire on 73% of tiles, which flattered `"yes"`-heavy models; rebalancing to 30/30 exposed the true precision/recall tradeoff.
+2. **Presence accuracy is only modestly above chance:** `65.0%` for `Qwen3-VL-8B` and `56.7%` for `Gemma-4-26B-A4B`, against `50.0%` random/majority.
+3. **Neither VLM beats answering `"none"` every time on S2 localization:** `44.3%` F1@±6 (`Gemma-4-26B-A4B`) and `33.0%` (`Qwen3-VL-8B`), vs. `50.0%` for `baseline-majority` — false alarms and missed ignitions cost more than correct hits earn. Both still outperform the classical DoG anomaly detector (`baseline-blob`, which scores `0.0%` on active and smoldering fires and `31.7%` overall purely from empty tiles).
+4. **They fail in opposite ways:** `Qwen3-VL-8B` is trigger-happy — it raises a false alarm on **50.0%** of fire-free tiles and overcounts (`+1.07` S3 bias). `Gemma-4-26B-A4B` is cautious (**10.0%** false alarms), but misses many real fires (**56.7%** S1).
+5. **Smoldering spots and partial canopy occlusion cause steep drops:**
+   - **Active vs. smoldering (S2 F1 @±6):** `46.2% → 24.3%` for `Qwen3-VL-8B`; `38.7% → 10.0%` for `Gemma-4-26B-A4B`.
+   - **Clear vs. partial canopy occlusion (S2 F1 @±6):** `35.5% → 22.0%` for `Qwen3-VL-8B`; `51.7% → 11.4%` for `Gemma-4-26B-A4B`.
+6. **False alarms land directly on the decoys:** **76.5%** (`Qwen3-VL-8B`) and **100.0%** (`Gemma-4-26B-A4B`) of invented fires fall within tolerance of mist wisps, autumn foliage, or dark clearings.
+7. **Counterfactual twin sensitivity remains weak:** On empty-vs-occupied twin pairs (identical woodland tile and decoys, with 0 vs. 1 fire added), both items are answered right on only **28.6%** of pairs for `Qwen3-VL-8B` and **0.0%** for `Gemma-4-26B-A4B`.
 
 ## What is in a task
 
@@ -57,7 +59,7 @@ Every `1024×1024` top-down image carries a crisp `0–100` coordinate grid (`X:
 # 1. Install
 python3 -m venv .venv && .venv/bin/pip install -e .
 
-# 2. Build the 60-scene dataset (180 items across S1/S2/S3; caches 18 PDOK woodland tiles)
+# 2. Build the 60-scene balanced 30/30 dataset (180 items; caches 18 PDOK woodland tiles)
 make build
 
 # 3. Run unit, parser, Hungarian-matching & mutation tests (17 passed)

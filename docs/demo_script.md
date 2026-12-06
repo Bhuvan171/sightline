@@ -26,25 +26,25 @@ make build
 
 > Nothing is hand-labelled. We pull real 8 cm-per-pixel Dutch woodland orthophotos across six forest sites and composite physically grounded early fires—a jagged charred scar, active flame tongues or dull smoldering embers, optional partial canopy occlusion, and a billowing smoke plume drifting downwind—next to realistic false-positive traps: morning mist wisps, autumn foliage patches, and dark clearings.
 >
-> Every image carries a crisp 0-to-100 coordinate grid and generates three questions: presence (S1), ignition-core coordinates (S2), and count (S3). Coordinates are graded by one-to-one Hungarian matching within ±6 and ±10 grid units, and every fire tile has an empty decoy-only twin so "always yes" cannot score.
+> Scenes are balanced 30 with fire and 30 without, so no default guess wins. Every image carries a 0-to-100 coordinate grid and generates three questions: presence (S1), ignition-core coordinates (S2), and count (S3). Coordinates are graded by one-to-one Hungarian matching within ±6 and ±10 grid units, and every fire tile has an empty decoy-only twin so "always yes" cannot score.
 
 ```bash
 make test
 ```
 
-> Seventeen unit and mutation tests verify coordinate round-trips, answer parsing, Hungarian tolerance matching, and full end-to-end builds. And a classical Difference-of-Gaussians blob detector scores only 18.4% F1, confirming models cannot cheat by spotting compositing seams.
+> Seventeen unit and mutation tests verify coordinate round-trips, answer parsing, Hungarian tolerance matching, and full end-to-end builds. And a classical Difference-of-Gaussians blob detector gets 0% on active and smoldering fires, confirming models cannot cheat by spotting compositing seams.
 
 ---
 
 ## 1:20–2:15 · Live Results & Interactive Map Inspector
 
-**Show:** `site/index.html` — leaderboard table, knob breakdowns, and the Map Inspector toggling Ground Truth, Distractors, and Model Predictions on `sar_0001`, `sar_0002`, and `sar_0003`.
+**Show:** `site/index.html` — leaderboard table, knob breakdowns, and the Map Inspector toggling Ground Truth, Distractors, and Model Predictions on `sar_0047`, `sar_0008`, and `sar_0003`.
 
-> Across 60 scenes and 180 questions, both Qwen3-VL-8B (54.2% F1@±6) and Gemma-4-26B-A4B (42.2%) beat every baseline rule, but they fail in completely opposite ways.
+> Across 60 balanced scenes and 180 questions, neither Gemma-4-26B-A4B (44.3% F1@±6) nor Qwen3-VL-8B (33.0%) beats simply answering "none" every time (50%), and presence accuracy is only modestly above chance (65% and 57%).
 >
-> Qwen3-VL-8B is trigger-happy: it catches most fires (80% presence accuracy) but raises false alarms on half of the fire-free tiles. Gemma-4-26B is cautious (just 6.2% false alarms), yet misses over half of the fires.
+> More importantly, they fail in completely opposite ways. Qwen3-VL-8B is trigger-happy: it raises false alarms on half of the fire-free tiles and overcounts. Gemma-4-26B is cautious (just 10% false alarms), yet misses many real fires.
 >
-> Looking at our difficulty breakdowns, both models collapse on smoldering spots (Qwen drops from 75% to 46%; Gemma from 56% to 17%) and partial canopy occlusion (60% to 36% for Qwen; 51% to 17% for Gemma). And when models invent a fire, 81% to 100% of those false alarms land directly on our mist, autumn foliage, or dark clearing decoys.
+> Looking at our difficulty breakdowns, both models collapse on smoldering spots (46% down to 24% for Qwen; 39% down to 10% for Gemma) and partial canopy occlusion (36% to 22% for Qwen; 52% to 11% for Gemma). And when models invent a fire, 77% to 100% of those false alarms land directly on our mist, autumn foliage, or dark clearing decoys.
 
 ---
 
