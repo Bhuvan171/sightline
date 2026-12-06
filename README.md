@@ -16,6 +16,25 @@ Autonomous fire-watch drones and emergency teams rely on vision models to detect
 
 We evaluated open-weight vision-language models locally with vLLM alongside three non-model baselines across 60 balanced forested scenes (30 with fire, 30 fire-free; 180 items across S1 presence, S2 localization, and S3 counting).
 
+**Can the model find the fires?** On the 30 tiles that really have fire (49 fires), the share each model finds.
+False alarms are not counted here; they are in the full leaderboard below (`scripts/sar_detection.py`).
+
+| Model | Fire tiles flagged (S1) | Fires located @±6 | Fires located @±10 | Active @±10 | Smoldering @±10 |
+|---|---|---|---|---|---|
+| qwen3-vl-8b | 80.0 | 53.1 | 63.3 | 73.1 | 52.2 |
+| gemma-4-26b-a4b | 23.3 | 38.8 | 38.8 | 65.4 | 8.7 |
+| *baseline-random* | 53.3 | 4.1 | 8.2 | 0.0 | 17.4 |
+| *baseline-blob* | 33.3 | 0.0 | 2.0 | 0.0 | 4.3 |
+| *baseline-majority* | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+
+(49 fires on 30 fire tiles; empty tiles and false alarms are not counted)
+
+- **Qwen3-VL-8B finds most fires:** it flags 80% of fire tiles and pins 63% of fires within ±10 grid units
+  (73% of active fires, 52% of smoldering ones).
+- **Gemma-4-26B finds active fires but rarely smoldering ones** (65% vs 9%).
+
+**Full leaderboard, false alarms included:**
+
 | Model | S2 F1 @±6 | S2 F1 @±10 | S2 recall @±6 | S1 acc | Empty-tile FPR | S3 MAE | Twin pair both right | Cross-task consistency |
 |---|---|---|---|---|---|---|---|---|
 | *baseline-majority* | **50.0** | **50.0** | **50.0** | 50.0 | **0.0** | **0.82** | 0.0 | **100.0** |
